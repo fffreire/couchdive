@@ -1,0 +1,19 @@
+#!/bin/sh
+# Builds build/Couchdive.app. Needs the Xcode Command Line Tools.
+set -e
+cd "$(dirname "$0")/.."
+APP=build/Couchdive.app
+ICONS=build/Couchdive.iconset
+swift build -c release --scratch-path .build/release-app --product Couchdive
+rm -rf "$APP" "$ICONS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$ICONS"
+cp .build/release-app/release/Couchdive "$APP/Contents/MacOS/"
+cp Info.plist "$APP/Contents/"
+for size in 16 32 128 256 512; do
+  sips -s format png -z $size $size assets/logo.png --out "$ICONS/icon_${size}x${size}.png" >/dev/null
+  sips -s format png -z $((size * 2)) $((size * 2)) assets/logo.png --out "$ICONS/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONS" -o "$APP/Contents/Resources/Couchdive.icns"
+rm -rf "$ICONS"
+codesign --force --sign "${COUCHDIVE_SIGN_ID:--}" "$APP"
+echo "Built $APP"

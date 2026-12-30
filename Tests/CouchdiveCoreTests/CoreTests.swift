@@ -1,0 +1,142 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import CouchdiveCore
+
+struct Seeded: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
+@Suite struct Motion {
+    @Test(arguments: [CGRect(x: 100, y: 50, width: 120, height: 32), CGRect(x: -900, y: 10, width: 16, height: 16), CGRect(x: 0, y: 0, width: 600, height: 20)])
+    func clicksCoverTheWholeButtonButNeverTheCentre(rect: CGRect) {
+        var motion = HumanMotion(random: Seeded(state: 1))
+        let points = (0..<4000).map { _ in motion.clickPoint(in: rect) }
+        #expect(points.allSatisfy { rect.contains($0) && $0 != CGPoint(x: rect.midX, y: rect.midY) })
+        for column in 0..<4 {
+            for row in 0..<2 {
+                let share = points.filter {
+                    Int(($0.x - rect.minX) / rect.width * 4) == column && Int(($0.y - rect.minY) / rect.height * 2) == row
+                }.count
+                #expect(share > 200)
+            }
+        }
+    }
+
+    @Test func tinyTargetsStillGetAPoint() {
+        var motion = HumanMotion(random: Seeded(state: 2))
+        let rect = CGRect(x: 5, y: 5, width: 1, height: 1)
+        #expect(rect.contains(motion.clickPoint(in: rect)))
+    }
+
+    @Test func pathsEndOnTargetCurveAndDiffer() {
+        var motion = HumanMotion(random: Seeded(state: 3))
+        let start = CGPoint(x: 0, y: 0), end = CGPoint(x: 900, y: 500)
+        let paths = (0..<200).map { _ in motion.path(from: start, to: end, targetSize: CGSize(width: 80, height: 30)) }
+        for path in paths {
+            #expect(path.last?.point == end)
+            let furthest = path.map { abs($0.point.x * 500 - $0.point.y * 900) / hypot(500, 900) }.max() ?? 0
+            #expect(furthest > 5)
+            #expect(path.reduce(0) { $0 + $1.delay } < 2)
+        }
+        #expect(Set(paths.map { $0.count }).count > 20)
+    }
+
+    @Test func movesStartAndStopSlowly() {
+        var motion = HumanMotion(random: Seeded(state: 4))
+        let path = motion.path(from: .zero, to: CGPoint(x: 300, y: 0), targetSize: CGSize(width: 40, height: 40))
+        let middle = path.count / 2
+        #expect(path[1].point.x - path[0].point.x < path[middle + 1].point.x - path[middle - 1].point.x)
+    }
+
+    @Test func farAndSmallTakesLonger() {
+        var motion = HumanMotion(random: Seeded(state: 5))
+        func mean(_ d: Double, _ w: Double) -> Double { (0..<300).map { _ in motion.duration(distance: d, width: w) }.reduce(0, +) / 300 }
+        #expect(mean(1000, 20) > mean(100, 20))
+        #expect(mean(500, 10) > mean(500, 100))
+    }
+
+    @Test func pausesVaryWithinBounds() {
+        var motion = HumanMotion(random: Seeded(state: 6))
+        let pauses = (0..<500).map { _ in motion.pauseBeforeClick() }
+        #expect(pauses.allSatisfy { (0.05...0.6).contains($0) })
+        #expect(Set(pauses).count > 400)
+    }
+}
+
+@Suite struct Steps {
+    @Test func decodes() throws {
+        let json = #"{"say":"Hi","status":"working","actions":[{"kind":"double_click","element":3,"risky":false}]}"#
+        let step = try JSONDecoder().decode(Step.self, from: Data(json.utf8))
+        #expect(step == Step(say: "Hi", status: .working, actions: [Action(kind: .doubleClick, element: 3)]))
+    }
+
+    @Test func schemaIsValidAndListsEveryKind() throws {
+        let object = try JSONSerialization.jsonObject(with: Data(Step.schema.utf8))
+        #expect(object is [String: Any])
+        for kind in Action.Kind.allCases { #expect(Step.schema.contains("\"\(kind.rawValue)\"")) }
+    }
+
+    @Test func sayIsReadableBeforeTheStepEnds() {
+        #expect(PartialSay.complete(in: #"{"say":"On it"#) == nil)
+        #expect(PartialSay.complete(in: #"{"say":"On it","sta"#) == "On it")
+        #expect(PartialSay.complete(in: #"{ "say": "Say \"hi\" é","#) == "Say \"hi\" é")
+        #expect(PartialSay.complete(in: #"{"say":"trailing \"#) == nil)
+    }
+}
+
+@Suite struct SafetyRules {
+    @Test func asksBeforeRiskyClicks() {
+        let click = Action(kind: .click, element: 1)
+        #expect(Safety.needsApproval(click, elementLabel: "Send Message", appBundleID: nil))
+        #expect(Safety.needsApproval(click, elementLabel: "Excluir", appBundleID: nil))
+        #expect(!Safety.needsApproval(click, elementLabel: "Sender details", appBundleID: nil))
+        #expect(!Safety.needsApproval(click, elementLabel: "Ana Lima, your order has shipped today, 10:42", appBundleID: nil))
+        #expect(Safety.needsApproval(Action(kind: .wait, risky: true), elementLabel: nil, appBundleID: nil))
+    }
+
+    @Test func returnIsRiskyWhereItSendsOrRuns() {
+        let enter = Action(kind: .key, text: "enter")
+        #expect(Safety.needsApproval(enter, elementLabel: nil, appBundleID: "com.tinyspeck.slackmacgap"))
+        #expect(Safety.needsApproval(enter, elementLabel: nil, appBundleID: "com.apple.Terminal"))
+        #expect(!Safety.needsApproval(enter, elementLabel: nil, appBundleID: "com.apple.Safari"))
+        #expect(Safety.needsApproval(Action(kind: .type, text: "rm x\n"), elementLabel: nil, appBundleID: "com.apple.Terminal"))
+    }
+
+    @Test func onlyAClearYesIsAYes() {
+        #expect(Safety.answer("Yeah, go ahead") == .yes)
+        #expect(Safety.answer("sim") == .yes)
+        #expect(Safety.answer("yes, no, wait") == .no)
+        #expect(Safety.answer("don’t") == .no)
+        #expect(Safety.answer("what does it say") == .unclear)
+        #expect(Safety.answer("") == .unclear)
+    }
+
+    @Test func onlyWebLinksOpen() {
+        #expect(Safety.webURL("https://example.com/a") != nil)
+        #expect(Safety.webURL("file:///etc/passwd") == nil)
+        #expect(Safety.webURL("javascript:alert(1)") == nil)
+    }
+
+    @Test func parsesShortcuts() {
+        #expect(KeyCombo("cmd+shift+T")?.key == "t")
+        #expect(KeyCombo("cmd+shift+T")?.modifiers == [.command, .shift])
+        #expect(KeyCombo("banana+t") == nil)
+        #expect(KeyCombo("") == nil)
+    }
+}
+
+@Test(arguments: [CGSize(width: 1920, height: 1080), CGSize(width: 3440, height: 1440), CGSize(width: 1080, height: 1920), CGSize(width: 800, height: 600)])
+func imagesFitTheModelLimit(size: CGSize) {
+    let fitted = ImageSize.fitting(size)
+    let tokens = (fitted.width / 28).rounded(.up) * (fitted.height / 28).rounded(.up)
+    #expect(tokens <= 1568 && max(fitted.width, fitted.height) <= 1568)
+    #expect(abs(fitted.width / fitted.height - size.width / size.height) < 0.01)
+}

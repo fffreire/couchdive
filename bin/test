@@ -1,0 +1,10 @@
+#!/bin/sh
+# Runs the tests with Xcode or with just the Command Line Tools.
+set -e
+cd "$(dirname "$0")/.."
+DEV="$(xcode-select -p)"
+F="$DEV/Library/Developer/Frameworks"
+if [ -d "$F/Testing.framework" ]; then
+  exec swift test -Xswiftc -F -Xswiftc "$F" -Xlinker -F -Xlinker "$F" -Xlinker -rpath -Xlinker "$F" -Xlinker -rpath -Xlinker "$DEV/Library/Developer/usr/lib" "$@"
+fi
+exec swift test "$@"

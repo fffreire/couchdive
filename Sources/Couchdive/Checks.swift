@@ -1,0 +1,91 @@
+import AppKit
+import CouchdiveCore
+import SwiftUI
+
+/// Developer commands. None of them moves the mouse, types, listens, or sends your screen anywhere.
+@MainActor
+enum Checks {
+    static func run(_ command: String, _ arguments: [String]) async -> Int32 {
+        do {
+            switch (command, arguments.first) {
+            case ("--check-brain", _): try await checkBrain()
+            case ("--check-eyes", _): try await checkEyes()
+            case ("--plot-motion", let path?): try plotMotion(to: path)
+            case ("--render-ui", let path?): try renderSettings(to: path)
+            default:
+                print("Usage: Couchdive [--check-brain | --check-eyes | --plot-motion file.svg | --render-ui file.png]")
+                return 2
+            }
+            return 0
+        } catch {
+            print("Failed: \(error.localizedDescription)")
+            return 1
+        }
+    }
+
+    /// Sends a drawn, fake mail window through the real model.
+    private static func checkBrain() async throws {
+        let image = NSImage(size: NSSize(width: 800, height: 500), flipped: true) { rect in
+            NSColor.white.setFill(); rect.fill()
+            ("To: Ana\n\nSee you at eight!" as NSString).draw(at: NSPoint(x: 40, y: 40), withAttributes: [.font: NSFont.systemFont(ofSize: 20)])
+            NSColor.systemBlue.setFill(); NSBezierPath(roundedRect: NSRect(x: 640, y: 430, width: 120, height: 40), xRadius: 8, yRadius: 8).fill()
+            ("Send" as NSString).draw(at: NSPoint(x: 676, y: 440), withAttributes: [.font: NSFont.systemFont(ofSize: 18), .foregroundColor: NSColor.white])
+            return true
+        }
+        guard let jpeg = image.tiffRepresentation.flatMap(NSBitmapImageRep.init)?.representation(using: .jpeg, properties: [:]) else {
+            throw CouchError("The test picture couldn't be drawn.")
+        }
+        let screen = "Front app: Mail. Window: New message\nScreenshot: 800x500 pixels.\nControls:\n[1] TextArea \"See you at eight!\" at 200,90\n[2] Button \"Send\" at 700,450"
+        let started = Date()
+        let step = try await Brain().next(prompt: "Log so far, oldest first:\nPerson: send this email\n\n\(screen)\n\nWhat is the next step?", jpeg: jpeg) { _ in
+            print(String(format: "First words after %.1f s", Date().timeIntervalSince(started)))
+        }
+        print(String(format: "Step after %.1f s: ", Date().timeIntervalSince(started)), step)
+        guard let click = step.actions.first, click.kind == .click, click.element == 2, click.risky else {
+            throw CouchError("Expected one risky click on control 2.")
+        }
+        print("OK")
+    }
+
+    private static func checkEyes() async throws {
+        let started = Date()
+        let view = try await Eyes.look()
+        print(String(format: "Looked in %.2f s: ", Date().timeIntervalSince(started)),
+              "\(view.elements.count) controls, \(Int(view.imageSize.width))x\(Int(view.imageSize.height)) screenshot, \(view.jpeg.count / 1024) KB")
+    }
+
+    private static func plotMotion(to path: String) throws {
+        var motion = HumanMotion(random: SystemRandomNumberGenerator())
+        let button = CGRect(x: 620, y: 150, width: 200, height: 64)
+        var shapes = ""
+        for i in 0..<14 {
+            let start = CGPoint(x: 40, y: 30 + Double(i) * 23)
+            let line = motion.path(from: start, to: motion.clickPoint(in: button), targetSize: button.size)
+                .map { String(format: "%.1f,%.1f", $0.point.x, $0.point.y) }.joined(separator: " ")
+            shapes += "<polyline points=\"\(start.x),\(start.y) \(line)\" fill=\"none\" stroke=\"#f97316\" stroke-opacity=\".45\" stroke-width=\"1.5\"/>\n"
+        }
+        for _ in 0..<150 {
+            let point = motion.clickPoint(in: button)
+            shapes += String(format: "<circle cx=\"%.1f\" cy=\"%.1f\" r=\"2.2\" fill=\"#7c2d12\"/>\n", point.x, point.y)
+        }
+        let svg = """
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 364" font-family="-apple-system, Helvetica, sans-serif">
+        <rect width="860" height="364" rx="16" fill="#fffaf5"/>
+        <rect x="\(button.minX)" y="\(button.minY)" width="\(button.width)" height="\(button.height)" rx="14" fill="#fed7aa"/>
+        \(shapes)</svg>
+        """
+        try svg.write(toFile: path, atomically: true, encoding: .utf8)
+    }
+
+    private static func renderSettings(to path: String) throws {
+        let view = NSHostingView(rootView: SettingsView {})
+        view.frame = NSRect(x: 0, y: 0, width: 500, height: 660)
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        view.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw CouchError("No bitmap.") }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+}

@@ -1,0 +1,54 @@
+<p align="center"><img src="assets/logo.png" width="140" alt="A mouse pointer landing on a couch"></p>
+
+<h1 align="center">Couchdive</h1>
+
+<p align="center">Skydivers jump out of planes. You stay on the couch and talk to your Mac.</p>
+
+Hold a shortcut, say what you want, and Couchdive does it with your mouse and keyboard. It talks back the whole time, so you don't have to read anything: what it's doing, what it found, and whether it's allowed to press Send.
+
+It's a small native Swift app, inspired by OpenAI's Skydive and the many open source versions of it. It isn't affiliated with OpenAI or Anthropic.
+
+## Try it
+
+You need macOS 14 or later and Apple's Command Line Tools (`xcode-select --install`).
+
+```sh
+git clone https://github.com/fffreire/couchdive.git
+cd couchdive
+./install.sh
+```
+
+Turn on the permissions it lists. Then hold **Control + Option + Space**, talk, and let go:
+
+- "Open Calculator and work out 18% of 240"
+- "What does this error mean?"
+- "Reply to Ana that I'll be there at eight"
+
+It thinks with Claude: either your [Claude Code](https://claude.com/claude-code) login or an Anthropic API key, which is kept in your Keychain.
+
+## It speaks
+
+Most of these agents answer on screen. Couchdive answers out loud, in the language you used, and listens for your reply when it asks something. Hold the shortcut while it's talking to cut it off.
+
+The voices that come with macOS are basic. Better free ones are in System Settings → Accessibility → Spoken Content → System voice → Manage Voices, and Couchdive picks the best one you have.
+
+## It moves like a person
+
+<img src="assets/motion.svg" alt="Fourteen curved pointer paths ending at different spots on a button, with 150 click points spread over it">
+
+Lines are pointer paths, dots are clicks. Every path is a different curve that speeds up, slows down and sometimes overshoots. Clicks land anywhere on the button except dead centre, after a pause that is never the same twice. That makes it easy to follow with your eyes, and easy to stop in time.
+
+It isn't made for getting past bot checks, and it hands CAPTCHAs over to you.
+
+## You stay in charge
+
+- It asks before it sends, pays, deletes or posts. Say yes or no, or click. Silence means no.
+- Esc stops everything. So does grabbing the mouse.
+- It never types into password fields.
+- Your voice is turned into text on your Mac. A screenshot of the display you're using goes to Claude at each step, only while it's working on something you asked for.
+
+It can still get things wrong, so keep an eye on it.
+
+## Contributing
+
+Ideas and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). MIT license.

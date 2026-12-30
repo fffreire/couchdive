@@ -1,0 +1,120 @@
+import AVFoundation
+import Speech
+
+/// Microphone to text, on this Mac only. Audio is never saved or sent anywhere.
+@MainActor
+final class Listener {
+    private let engine = AVAudioEngine()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var recognition: SFSpeechRecognitionTask?
+    private var transcript = ""
+    private var lastChange = Date()
+    private var isFinal = false
+    private var session = 0
+    var onPartial: (String) -> Void = { _ in }
+
+    static func authorize() async throws {
+        guard await AVCaptureDevice.requestAccess(for: .audio) else {
+            throw CouchError("I can't hear you. Turn on Microphone for Couchdive in System Settings.")
+        }
+        let status = await withCheckedContinuation { done in
+            SFSpeechRecognizer.requestAuthorization { done.resume(returning: $0) }
+        }
+        guard status == .authorized else {
+            throw CouchError("Turn on Speech Recognition for Couchdive in System Settings.")
+        }
+    }
+
+    func start() throws {
+        cancel()
+        let locale = Settings.listeningLocale
+        guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.supportsOnDeviceRecognition else {
+            throw CouchError("This Mac can't recognise \(locale.identifier) offline yet. Turn on Dictation for that language in Keyboard settings.")
+        }
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.requiresOnDeviceRecognition = true
+        request.addsPunctuation = true
+        self.request = request
+        transcript = ""
+        isFinal = false
+        lastChange = Date()
+        session += 1
+        let current = session
+
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { throw CouchError("I can't find a microphone.") }
+        Self.tap(input, format: format, into: request)
+        do {
+            engine.prepare()
+            try engine.start()
+        } catch {
+            cancel()
+            throw CouchError("The microphone didn't start: \(error.localizedDescription)")
+        }
+        recognition = recognizer.recognitionTask(with: request) { result, error in
+            let text = result?.bestTranscription.formattedString
+            let ended = error != nil || result?.isFinal == true
+            Task { @MainActor [weak self] in self?.receive(text, ended: ended, session: current) }
+        }
+    }
+
+    /// Stops the microphone and waits briefly for the last words.
+    func finish() async -> String {
+        guard request != nil else { return "" }
+        let current = session
+        stopMicrophone()
+        request?.endAudio()
+        let deadline = Date().addingTimeInterval(1.5)
+        while !isFinal, session == current, Date() < deadline { try? await Task.sleep(for: .milliseconds(30)) }
+        // A newer recording may have started while this one was wrapping up.
+        guard session == current else { return "" }
+        let heard = transcript
+        cancel()
+        return heard
+    }
+
+    /// Listens until the person stops talking, or says nothing at all.
+    func listenForReply(timeout: Double) async throws -> String {
+        try start()
+        let current = session
+        let started = Date()
+        while !Task.isCancelled, session == current {
+            try? await Task.sleep(for: .milliseconds(80))
+            if transcript.isEmpty ? Date().timeIntervalSince(started) > timeout : Date().timeIntervalSince(lastChange) > 1.3 { break }
+        }
+        if Task.isCancelled || session != current {
+            if session == current { cancel() }
+            throw CancellationError()
+        }
+        return await finish()
+    }
+
+    func cancel() {
+        session += 1
+        stopMicrophone()
+        recognition?.cancel()
+        recognition = nil
+        request = nil
+    }
+
+    private func receive(_ text: String?, ended: Bool, session: Int) {
+        guard session == self.session else { return }
+        if let text, !text.isEmpty, text != transcript {
+            transcript = text
+            lastChange = Date()
+            onPartial(text)
+        }
+        if ended { isFinal = true }
+    }
+
+    private func stopMicrophone() {
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+    }
+
+    /// The tap runs on the audio thread, so it must not belong to the main actor.
+    private nonisolated static func tap(_ input: AVAudioInputNode, format: AVAudioFormat, into request: SFSpeechAudioBufferRecognitionRequest) {
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in request.append(buffer) }
+    }
+}
