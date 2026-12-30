@@ -15,6 +15,8 @@ final class Hands {
     private(set) var lastPersonInput = Date.distantPast
     private var monitor: Any?
     var onEscape: () -> Void = {}
+    /// Replaced by the self-check, which must not move the real pointer.
+    var post: (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) }
 
     /// Called before every request: a monitor added before Accessibility was granted stays deaf.
     func watchPerson() {
@@ -35,6 +37,12 @@ final class Hands {
         switch action.kind {
         case .click, .doubleClick, .rightClick:
             try await click(action, in: view, started: started)
+        case .drag:
+            let from = try target(of: action, in: view), to = try dropTarget(of: action, in: view)
+            let start = motion.clickPoint(in: from)
+            try await move(to: start, size: from.size, started: started)
+            guard frontApp() == view.pid else { throw CouchError("Another app came to the front, so I didn't drag anything.") }
+            try await drag(from: start, to: to, started: started)
         case .type:
             try await type(action.text ?? "", pid: view.pid, started: started)
         case .key:
@@ -57,6 +65,41 @@ final class Hands {
         if let id = action.element { return view.elements.first { $0.id == id }.map { Accessibility.label($0.element) } }
         guard let x = action.x, let y = action.y else { return nil }
         return Accessibility.label(at: view.screenPoint(imageX: x, imageY: y))
+    }
+
+    func dropLabel(for action: Action, in view: Observation) -> String? {
+        guard action.kind == .drag, let end = try? dropTarget(of: action, in: view) else { return nil }
+        return Accessibility.label(at: CGPoint(x: end.midX, y: end.midY))
+    }
+
+    private func dropTarget(of action: Action, in view: Observation) throws -> CGRect {
+        guard action.toElement != nil || action.toX != nil && action.toY != nil else { throw CouchError("That drag had nowhere to go.") }
+        return try target(of: Action(kind: .drag, element: action.toElement, x: action.toX, y: action.toY), in: view)
+    }
+
+    /// Holds the button from one point to another. If it can't finish, it puts things back where they were.
+    func drag(from start: CGPoint, to target: CGRect, started: Date) async throws {
+        let end = motion.clickPoint(in: target)
+        mouse(.leftMouseDown, at: start, count: 1)
+        do {
+            // Some lists only let go of an item after a short press.
+            try await Task.sleep(for: .seconds(0.12 + motion.holdTime()))
+            for sample in motion.path(from: start, to: end, targetSize: target.size) {
+                // A little slower than a plain move, the way people carry things.
+                try await Task.sleep(for: .seconds(sample.delay * 1.6))
+                try checkPerson(since: started)
+                mouse(.leftMouseDragged, at: sample.point)
+            }
+            // Drop spots need a moment to notice.
+            try await Task.sleep(for: .seconds(0.2 + motion.pauseBeforeClick()))
+            try checkPerson(since: started)
+        } catch {
+            mouse(.leftMouseDragged, at: start)
+            await pause(0.1)
+            mouse(.leftMouseUp, at: start, count: 1)
+            throw error
+        }
+        mouse(.leftMouseUp, at: end, count: 1)
     }
 
     private func click(_ action: Action, in view: Observation, started: Date) async throws {
@@ -174,7 +217,7 @@ final class Hands {
     private func mouse(_ type: CGEventType, at point: CGPoint, button: CGMouseButton = .left, count: Int = 0) {
         let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: button)
         if count > 0 { event?.setIntegerValueField(.mouseEventClickState, value: Int64(count)) }
-        event?.post(tap: .cghidEventTap)
+        if let event { post(event) }
     }
 
     func waitForQuietHands() async throws {

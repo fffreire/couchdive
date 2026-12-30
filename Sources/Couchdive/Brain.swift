@@ -14,6 +14,7 @@ struct Brain: Sendable {
 
     Actions:
     - click, double_click, right_click: element (a control number) whenever the control is listed. Otherwise x and y in screenshot pixels.
+    - drag: holds the mouse button from one point to another, for moving windows, files, sliders or the screens in Displays settings. Start at element or x,y. End at to_element, or to_x and to_y in screenshot pixels. Both ends must be on this screenshot. Make it the only action in the step, then check where it landed.
     - type: text goes to the focused field. Click the field first.
     - key: text is a shortcut such as "cmd+t", "return" or "escape".
     - scroll: text is "up" or "down", with an optional element or x,y to scroll over.

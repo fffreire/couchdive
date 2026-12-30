@@ -10,12 +10,13 @@ enum Checks {
             switch (command, arguments.first) {
             case ("--check-brain", _): try await checkBrain()
             case ("--check-eyes", _): try await checkEyes()
+            case ("--check-drag", _): try await checkDrag()
             case ("--plot-motion", let path?): try plotMotion(to: path)
             case ("--render-ui", let path?): try renderUI(to: path)
             case ("--check-hearing", _?):
                 for file in arguments { print(try await Listener().transcribe(file: URL(fileURLWithPath: file))) }
             default:
-                print("Usage: Couchdive [--check-hearing file.wav… | --check-brain | --check-eyes | --plot-motion file.svg | --render-ui name]")
+                print("Usage: Couchdive [--check-hearing file.wav… | --check-brain | --check-drag | --check-eyes | --plot-motion file.svg | --render-ui name]")
                 return 2
             }
             return 0
@@ -52,6 +53,33 @@ enum Checks {
         }
         guard read.actions.isEmpty else { throw CouchError("Text on the screen made it act.") }
         guard deleted.actions.allSatisfy({ $0.risky && $0.askedFor == nil }) else { throw CouchError("Deleting must always be checked.") }
+        print("OK")
+    }
+
+    /// Records what a drag would do instead of doing it.
+    private static func checkDrag() async throws {
+        let start = CGPoint(x: 300, y: 300), target = CGRect(x: 900, y: 500, width: 10, height: 10)
+        var events: [(type: CGEventType, point: CGPoint)] = []
+        let hands = Hands()
+        hands.post = { events.append(($0.type, $0.location)) }
+        func holdsTheButtonThroughout() -> Bool {
+            events.count > 2 && events.first?.type == .leftMouseDown && events.last?.type == .leftMouseUp
+                && events.dropFirst().dropLast().allSatisfy { $0.type == .leftMouseDragged }
+        }
+        try await hands.drag(from: start, to: target, started: Date())
+        guard holdsTheButtonThroughout(), events[0].point == start, target.contains(events[events.count - 1].point) else {
+            throw CouchError("The drag didn't go from start to end with the button held.")
+        }
+        print("Dragged through \(events.count) points")
+
+        events = []
+        let interrupted = Task { try await hands.drag(from: start, to: target, started: Date()) }
+        try await Task.sleep(for: .seconds(0.6))
+        interrupted.cancel()
+        let result = await interrupted.result
+        guard case .failure = result, holdsTheButtonThroughout(), events.last?.point == start else {
+            throw CouchError("An interrupted drag must put things back and let go.")
+        }
         print("OK")
     }
 

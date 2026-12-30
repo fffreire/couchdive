@@ -260,3 +260,21 @@ func imagesFitTheModelLimit(size: CGSize) {
         #expect(asks(.openURL, text: "https://example.com"))
     }
 }
+
+@Suite struct Dragging {
+    @Test func decodes() throws {
+        let json = #"{"kind":"drag","x":100,"y":200,"to_x":400,"to_y":210,"risky":true}"#
+        let drag = try JSONDecoder().decode(Action.self, from: Data(json.utf8))
+        #expect(drag == Action(kind: .drag, x: 100, y: 200, toX: 400, toY: 210, risky: true))
+    }
+
+    @Test func onlyRiskyDropsAsk() {
+        let drag = Action(kind: .drag)
+        #expect(!Safety.needsApproval(drag, elementLabel: "photo.png", dropLabel: "Documents", appBundleID: nil))
+        #expect(Safety.needsApproval(drag, elementLabel: "photo.png", dropLabel: "Trash", appBundleID: nil))
+        #expect(Safety.needsApproval(Action(kind: .drag, risky: true), elementLabel: nil, appBundleID: nil))
+        let upload = Action(kind: .drag, risky: true, askedFor: .upload)
+        #expect(!Safety.needsApproval(upload, elementLabel: "photo.png", dropLabel: "Drop files here", appBundleID: nil, sendsWhenAsked: true))
+        #expect(Safety.needsApproval(upload, elementLabel: "photo.png", dropLabel: "Trash", appBundleID: nil, sendsWhenAsked: true))
+    }
+}
