@@ -87,7 +87,7 @@ struct SettingsView: View {
                     SecureField("API key", text: $key).onSubmit(saveKey)
                     HStack { Button("Save key", action: saveKey); Text(keyMessage).font(.caption).foregroundStyle(.secondary) }
                 }
-                Text("A screenshot goes to Claude for each step, only while it is doing something you asked for. Your voice never leaves this Mac.")
+                Text("Audio stays on this Mac. What you say goes to Claude as text, with a screenshot for each step. With Keep listening on, that includes anything it hears nearby.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Voice") {
@@ -108,7 +108,7 @@ struct SettingsView: View {
                 }
             }
             Section {
-                Text("Hold ⌃⌥Space and talk. Let go when you're done. Press Esc to stop it, or grab the mouse.")
+                Text("Tap ⌃⌥Space and it keeps listening until you tap again or say \"stop listening\". Or hold it to talk once. Esc or grabbing the mouse stops what it's doing.")
             }
         }
         .formStyle(.grouped).frame(width: 500, height: 660)

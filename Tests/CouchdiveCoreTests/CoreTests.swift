@@ -148,6 +148,14 @@ struct Seeded: RandomNumberGenerator {
         #expect(Safety.answer("") == .unclear)
     }
 
+    @Test func knowsWhenToStopListening() {
+        #expect(Safety.isGoodbye("Stop listening."))
+        #expect(Safety.isGoodbye("ok, go to sleep"))
+        #expect(!Safety.isGoodbye("why did it stop listening to the server"))
+        #expect(Safety.isWorthAnswering("open mail"))
+        #expect(!Safety.isWorthAnswering("Uh."))
+    }
+
     @Test func onlyWebLinksOpen() {
         #expect(Safety.webURL("https://example.com/a") != nil)
         #expect(Safety.webURL("file:///etc/passwd") == nil)

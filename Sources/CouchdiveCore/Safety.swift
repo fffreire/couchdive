@@ -52,6 +52,15 @@ public enum Safety {
         return said.count <= 3 && ["stop", "cancel", "enough", "quiet", "para", "chega"].contains(said.first ?? "")
     }
 
+    /// Turns hands-free listening off.
+    public static func isGoodbye(_ spoken: String) -> Bool {
+        let said = words(spoken).joined(separator: " ")
+        return ["stop listening", "go to sleep", "para de ouvir", "pare de ouvir", "deja de escuchar"].contains { said.hasPrefix($0) || said.hasSuffix($0) }
+    }
+
+    /// One stray word, such as a cough heard as "the", isn't worth waking up for.
+    public static func isWorthAnswering(_ spoken: String) -> Bool { words(spoken).count > 1 }
+
     private static func isReturnRisky(_ bundleID: String?) -> Bool {
         let id = (bundleID ?? "").lowercased()
         return returnIsRisky.contains { id.contains($0) }

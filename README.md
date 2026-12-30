@@ -4,7 +4,7 @@
 
 <p align="center">Skydivers jump out of planes. You stay on the couch and talk to your Mac.</p>
 
-Hold a shortcut, say what you want, and Couchdive does it with your mouse and keyboard. It talks back the whole time, so you don't have to read anything: what it's doing, what it found, and whether it's allowed to press Send.
+Say what you want, and Couchdive does it with your mouse and keyboard. It talks back the whole time, so you don't have to read anything: what it's doing, what it found, and whether it's allowed to press Send.
 
 It's a small native Swift app, inspired by OpenAI's Skydive and the many open source versions of it. It isn't affiliated with OpenAI or Anthropic.
 
@@ -18,17 +18,19 @@ cd couchdive
 ./install.sh
 ```
 
-Turn on the permissions it lists. Then hold **Control + Option + Space**, talk, and let go:
+Turn on the permissions it lists. Then tap **Control + Option + Space** and talk. It keeps listening until you tap again or say "stop listening":
 
 - "Open Calculator and work out 18% of 240"
 - "What does this error mean?"
 - "Reply to Ana that I'll be there at eight"
 
+You can add to a request while it's working. If you'd rather not leave the microphone on, hold the shortcut to talk once.
+
 It thinks with Claude: either your [Claude Code](https://claude.com/claude-code) login or an Anthropic API key, which is kept in your Keychain.
 
 ## It speaks
 
-Most of these agents answer on screen. Couchdive answers out loud, in the language you used, and listens for your reply when it asks something. Hold the shortcut while it's talking to cut it off.
+Most of these agents answer on screen. Couchdive answers out loud, in the language you used, and listens for your reply when it asks something. Press Esc to cut it off.
 
 The voices that come with macOS are basic. Better free ones are in System Settings → Accessibility → Spoken Content → System voice → Manage Voices, and Couchdive picks the best one you have.
 
@@ -45,9 +47,10 @@ It isn't made for getting past bot checks, and it hands CAPTCHAs over to you.
 ## You stay in charge
 
 - It asks before it sends, pays, deletes or posts. Say yes or no, or click. Silence means no.
-- Esc stops everything. So does grabbing the mouse.
+- Esc stops what it's doing. So does grabbing the mouse, or saying "stop" when it isn't talking.
+- It stops listening while another app uses the microphone, so nobody on a call can give it orders (macOS 14.2 or later).
 - It never types into password fields.
-- Your voice is turned into text on your Mac. A screenshot of the display you're using goes to Claude at each step, only while it's working on something you asked for.
+- Your voice is turned into text on your Mac. That text goes to Claude, with a screenshot of the display you're using at each step. While it keeps listening, this includes anything it hears nearby, such as a video or someone else talking. It ignores what isn't meant for it, but Claude still sees it.
 
 It can still get things wrong, so keep an eye on it.
 

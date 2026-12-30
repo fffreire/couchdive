@@ -6,6 +6,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let couch = Couch()
     private var statusItem: NSStatusItem?
+    private var liveItem: NSMenuItem?
     private var hotKey: HotKey?
     private var captionPanel: NSPanel?
     private var askPanel: NSPanel?
@@ -18,8 +19,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.image = NSImage(systemSymbolName: "sofa.fill", accessibilityDescription: "Couchdive")
         item.menu = menu()
         statusItem = item
+        updateIcon()
         hotKey = HotKey(onPress: { [couch] in couch.holdToTalk() }, onRelease: { [couch] in couch.releaseToTalk() })
-        couch.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.updateCaption() }.store(in: &subscriptions)
+        couch.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.updateIcon(); self?.updateCaption() }.store(in: &subscriptions)
 
         let permissions = Permissions()
         if !permissions.accessibility || !permissions.screen || !permissions.voice { showSettings() }
@@ -39,7 +41,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func menu() -> NSMenu {
         let menu = NSMenu()
-        menu.addItem(withTitle: "Hold ⌃⌥Space to talk", action: nil, keyEquivalent: "")
+        let live = menu.addItem(withTitle: "Keep listening", action: #selector(toggleLive), keyEquivalent: "")
+        live.target = self
+        liveItem = live
+        menu.addItem(withTitle: "Tap ⌃⌥Space to switch, or hold it to talk once", action: nil, keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Type instead…", action: #selector(showAsk), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Stop", action: #selector(stop), keyEquivalent: "").target = self
@@ -48,6 +53,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Quit Couchdive", action: #selector(NSApplication.terminate), keyEquivalent: "q")
         return menu
     }
+
+    private func updateIcon() {
+        let (symbol, meaning) = couch.isDeaf ? ("mic.slash.fill", "Couchdive, paused while another app uses the microphone")
+            : couch.isLive ? ("waveform.circle.fill", "Couchdive, listening") : ("sofa.fill", "Couchdive")
+        statusItem?.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: meaning)
+        statusItem?.button?.toolTip = meaning
+        liveItem?.state = couch.isLive ? .on : .off
+    }
+
+    @objc private func toggleLive() { couch.toggleLive() }
 
     private func updateCaption() {
         let panel = captionPanel ?? makeCaptionPanel()

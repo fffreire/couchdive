@@ -6,6 +6,11 @@ struct CouchError: LocalizedError {
     init(_ message: String) { errorDescription = message }
 }
 
+/// Ends the whole task, unlike a CouchError, which the model gets to work around.
+struct PersonTookOver: LocalizedError {
+    let errorDescription: String? = "You took the mouse, so I stopped."
+}
+
 enum Settings {
     enum BrainKind: String, CaseIterable { case claudeCode, apiKey }
 
@@ -16,6 +21,10 @@ enum Settings {
     static var model: String { defaults.string(forKey: "model") ?? models[0].0 }
     static var voiceID: String { defaults.string(forKey: "voiceID") ?? "" }
     static var speechRate: Double { defaults.object(forKey: "speechRate") as? Double ?? 1.05 }
+    static var keepsListening: Bool {
+        get { defaults.bool(forKey: "keepsListening") }
+        set { defaults.set(newValue, forKey: "keepsListening") }
+    }
     static var listeningLocale: Locale {
         let id = defaults.string(forKey: "listeningLocale") ?? ""
         return id.isEmpty ? Locale(identifier: Locale.preferredLanguages.first ?? "en-US") : Locale(identifier: id)
