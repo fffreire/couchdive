@@ -57,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateIcon() {
-        let (symbol, meaning) = couch.isDeaf ? ("mic.slash.fill", "Couchdive, paused while another app uses the microphone")
+        let (symbol, meaning) = couch.pausedFor != nil ? ("mic.slash.fill", "Couchdive, paused while another app uses the microphone")
             : couch.isLive ? ("waveform.circle.fill", "Couchdive, listening") : ("sofa.fill", "Couchdive")
         statusItem?.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: meaning)
         statusItem?.button?.toolTip = meaning
@@ -81,7 +81,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Grows upwards and stays where the person dragged it.
             let size = view.fittingSize, old = panel.frame
             if size != old.size {
-                panel.setFrame(NSRect(x: old.midX - size.width / 2, y: old.minY, width: size.width, height: size.height), display: true)
+                var frame = NSRect(x: old.midX - size.width / 2, y: old.minY, width: size.width, height: size.height)
+                // Parked near the top, it grows downwards instead of off the screen.
+                if let top = panel.screen?.visibleFrame.maxY, frame.maxY > top { frame.origin.y = top - frame.height }
+                panel.setFrame(frame, display: true)
             }
         }
         panel.orderFrontRegardless()
@@ -93,7 +96,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hidesOnDeactivate = false
-        panel.isMovableByWindowBackground = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         panel.contentView = NSHostingView(rootView: BarView(couch: couch) { [weak self] in self?.showSettings() })
         if let screen = NSScreen.main {

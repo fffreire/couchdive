@@ -13,8 +13,9 @@ final class Couch: ObservableObject {
     @Published private(set) var caption = ""
     @Published private(set) var isAwaitingApproval = false
     @Published private(set) var isLive = false
-    /// Hands-free, but another app has the microphone.
-    @Published private(set) var isDeaf = false
+    /// Paused because this app is using the microphone.
+    @Published private(set) var pausedFor: String?
+    private var listensAnyway = false
     /// Why it can't listen, shown until it can.
     @Published private(set) var problem: String?
     var meter: Meter { listener.meter }
@@ -83,8 +84,15 @@ final class Couch: ObservableObject {
         ears = nil
         listener.cancel()
         isLive = false
-        isDeaf = false
+        pausedFor = nil
+        listensAnyway = false
         deliverReply("")
+    }
+
+    /// Lasts until the other app lets go of the microphone.
+    func listenAnyway() {
+        listensAnyway = true
+        pausedFor = nil
     }
 
     /// The microphone is closed while it talks, so it never hears itself.
@@ -96,14 +104,19 @@ final class Couch: ObservableObject {
                 try? await Task.sleep(for: .milliseconds(250))
                 continue
             }
-            let isBusy = Microphone.isUsedByAnotherApp
-            if isBusy != isDeaf { isDeaf = isBusy }
-            if isBusy || isHolding || mood == .listening && pendingReply == nil {
+            let other = Microphone.otherApp
+            if other == nil { listensAnyway = false }
+            let blocker = listensAnyway ? nil : other
+            if blocker != pausedFor {
+                pausedFor = blocker
+                trace.notice("paused for: \(blocker ?? "nothing", privacy: .public)")
+            }
+            if blocker != nil || isHolding || mood == .listening && pendingReply == nil {
                 try? await Task.sleep(for: .milliseconds(300))
                 continue
             }
             do {
-                let heard = try await listener.listenForReply(timeout: 50) { !Microphone.isUsedByAnotherApp }
+                let heard = try await listener.listenForReply(timeout: 50) { self.listensAnyway || Microphone.otherApp == nil }
                 guard !Task.isCancelled else { return }
                 failures = heard.isEmpty && listener.failure != nil ? failures + 1 : 0
                 if failures >= 5 {

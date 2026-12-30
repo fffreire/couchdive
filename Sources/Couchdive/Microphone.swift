@@ -1,18 +1,26 @@
+import AppKit
 import CoreAudio
-import Foundation
 
 /// Tells whether another app is recording, so hands-free listening never overhears a call or dictation.
 @MainActor
 enum Microphone {
     private static var checkedAt = Date.distantPast
-    private static var wasBusy = false
+    private static var lastSeen: String?
 
-    static var isUsedByAnotherApp: Bool {
+    /// The name of the app that is recording, if any.
+    static var otherApp: String? {
         if Date().timeIntervalSince(checkedAt) > 1 {
             checkedAt = Date()
-            wasBusy = recordingApps().contains(where: isCallOrDictation)
+            lastSeen = recordingApps().first(where: isCallOrDictation).map(name)
         }
-        return wasBusy
+        return lastSeen
+    }
+
+    private static func name(_ bundleID: String) -> String {
+        // Browsers and chat apps record from a helper: com.google.Chrome.helper belongs to Chrome.
+        let main = bundleID.components(separatedBy: ".helper")[0]
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: main) else { return "another app" }
+        return FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
     }
 
     /// Siri and other system services may keep the microphone open all day.

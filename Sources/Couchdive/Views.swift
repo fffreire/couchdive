@@ -12,7 +12,7 @@ struct BarView: View {
             HStack(spacing: 10) {
                 Button(action: couch.toggleLive) {
                     Group {
-                        if couch.isLive && !couch.isDeaf { Waveform(meter: couch.meter) } else { Image(systemName: "mic.slash.fill").foregroundStyle(.secondary) }
+                        if couch.isLive && couch.pausedFor == nil { Waveform(meter: couch.meter) } else { Image(systemName: "mic.slash.fill").foregroundStyle(.secondary) }
                     }
                     .frame(width: 34, height: 34)
                     .background(couch.isLive ? AnyShapeStyle(.orange.opacity(0.2)) : AnyShapeStyle(.quaternary), in: Circle())
@@ -21,7 +21,12 @@ struct BarView: View {
                 .accessibilityLabel(couch.isLive ? "Stop listening" : "Start listening")
                 Text(text).font(.system(size: 14, weight: .medium)).lineLimit(4)
                     .foregroundStyle(couch.caption.isEmpty ? .secondary : .primary)
-                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                    .overlay(DragHandle())
+                if couch.pausedFor != nil, couch.caption.isEmpty {
+                    Button("Listen anyway", action: couch.listenAnyway).font(.system(size: 12, weight: .semibold)).foregroundStyle(.orange)
+                        .help("It will hear the call too, and people on it may hear it talk")
+                }
                 if couch.mood == .thinking || couch.mood == .working {
                     Button(action: couch.stop) { Image(systemName: "stop.fill").frame(width: 26, height: 26) }
                         .help("Stop what it's doing").accessibilityLabel("Stop what it's doing")
@@ -40,6 +45,7 @@ struct BarView: View {
         }
         .padding(.leading, 8).padding(.trailing, 12).padding(.vertical, 8)
         .frame(width: 380)
+        .background(DragHandle())
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 25))
         .overlay(RoundedRectangle(cornerRadius: 25).strokeBorder(.primary.opacity(0.1)))
     }
@@ -47,10 +53,22 @@ struct BarView: View {
     private var text: String {
         if !couch.caption.isEmpty { return couch.caption }
         if couch.mood == .thinking { return "Thinking…" }
-        if couch.isDeaf { return "Paused: another app is using the mic" }
+        if let app = couch.pausedFor { return "Paused: \(app) is using the mic" }
         if couch.isLive { return "Listening. Just talk." }
         return couch.problem ?? "Not listening. Click the mic to start."
     }
+}
+
+/// Drags the bar. SwiftUI swallows the clicks that would normally move a window.
+struct DragHandle: NSViewRepresentable {
+    final class Handle: NSView {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+    }
+
+    func makeNSView(context: Context) -> Handle { Handle() }
+    func updateNSView(_ view: Handle, context: Context) {}
 }
 
 /// Moves with your voice, so you can see that it hears you.

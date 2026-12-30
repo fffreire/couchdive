@@ -91,6 +91,8 @@ enum Checks {
         RunLoop.main.run(until: Date().addingTimeInterval(0.4))
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw CouchError("No bitmap.") }
         view.cacheDisplay(in: view.bounds, to: bitmap)
+        let hit = view.hitTest(NSPoint(x: view.bounds.midX, y: view.bounds.midY))
+        print("\(path): the middle belongs to \(hit.map { String(describing: type(of: $0)) } ?? "nothing")")
         try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 }

@@ -48,7 +48,7 @@ It isn't made for getting past bot checks, and it hands CAPTCHAs over to you.
 
 - It asks before it sends, pays, deletes or posts. Say yes or no, or click. Silence means no.
 - Esc stops what it's doing. So does grabbing the mouse, or saying "stop" when it isn't talking.
-- It stops listening while another app uses the microphone, so nobody on a call can give it orders (macOS 14.2 or later).
+- It pauses while another app uses the microphone, so nobody on a call can give it orders (macOS 14.2 or later). Click "Listen anyway" on the bar if you want it on during a call.
 - It never types into password fields.
 - Your voice is turned into text on your Mac. That text goes to Claude, with a screenshot of the display you're using at each step. While it keeps listening, this includes anything it hears nearby, such as a video or someone else talking. It ignores what isn't meant for it, but Claude still sees it.
 
