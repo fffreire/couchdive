@@ -185,7 +185,7 @@ struct SettingsView: View {
     @AppStorage("voiceID") private var voiceID = ""
     @AppStorage("speechRate") private var speechRate = 1.05
     @AppStorage("listeningLocale") private var listeningLocale = ""
-    @AppStorage("sendsWhenAsked") private var sendsWhenAsked = false
+    @AppStorage("trustsRequests") private var trustsRequests = true
     @State private var key = ""
     @State private var keyMessage = Keychain.read() == nil ? "" : "A key is saved in your Keychain."
     @State private var permissions = Permissions()
@@ -235,8 +235,8 @@ struct SettingsView: View {
                 }
             }
             Section("Before it acts") {
-                Toggle("Send and upload without checking when I ask for it", isOn: $sendsWhenAsked)
-                Text("It still checks before paying, deleting, installing, running commands and other risky steps.")
+                Toggle("Do what I ask without checking", isOn: $trustsRequests)
+                Text("That includes sending and deleting. It still double-checks payments, ads, GitHub pull requests, and anything risky you didn't ask for.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {

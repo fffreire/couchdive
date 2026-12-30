@@ -348,7 +348,7 @@ final class Couch: ObservableObject {
                 func place(_ x: Double?, _ y: Double?) -> String { x.flatMap { x in y.map { " at \(Int(x)),\(Int($0))" } } ?? "" }
                 what += "\(place(action.x, action.y)) to \(dropLabel ?? "")\(place(action.toX, action.toY))"
             }
-            if Safety.needsApproval(action, elementLabel: label, dropLabel: dropLabel, appBundleID: view.bundleID, sendsWhenAsked: Settings.sendsWhenAsked) {
+            if Safety.needsApproval(action, elementLabel: label, dropLabel: dropLabel, appBundleID: view.bundleID, windowTitle: view.windowTitle, trustsRequests: Settings.trustsRequests) {
                 guard await isApproved(action, label: label, dropLabel: dropLabel, app: view.appName) else {
                     try Task.checkCancellation()
                     log.append("The person said no to: \(what). Do not try it again unless they ask.")

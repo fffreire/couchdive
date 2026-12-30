@@ -12,28 +12,26 @@ public enum Safety {
     /// Apps where Return sends a message or runs a command.
     static let chats = ["mobilesms", "slack", "discord", "whatsapp", "telegram", "teams", "messenger", "signal"]
     static let terminals = ["terminal", "iterm", "warp", "ghostty", "kitty", "alacritty"]
-    /// A button with one of these does more than send a message or a file.
-    static let moreThanSending = riskyWords.subtracting(["send", "enviar"])
-        .union(["money", "payment", "cash", "funds", "install", "run", "dinheiro", "pagamento", "dinero", "pago", "instalar"])
+    /// Worth a second yes even when the person asked for it.
+    static let bigWords: Set<String> = ["pay", "buy", "purchase", "order", "checkout", "transfer", "money", "payment", "cash", "funds", "subscribe",
+                                        "publish", "merge", "deploy", "ad", "ads", "campaign",
+                                        "pagar", "comprar", "dinheiro", "pagamento", "dinero", "pago", "publicar", "campanha", "anúncio"]
+    static let bigPlaces = ["pull request", "ads manager", "gerenciador de anúncios"]
 
-    /// Whether to ask first, once the person has chosen to skip the question for messages and uploads they asked for.
-    public static func needsApproval(_ action: Action, elementLabel: String?, dropLabel: String? = nil, appBundleID: String?, sendsWhenAsked: Bool) -> Bool {
+    /// Whether to ask first. What the person asked for just happens, unless a lot depends on it.
+    public static func needsApproval(_ action: Action, elementLabel: String?, dropLabel: String? = nil, appBundleID: String?,
+                                     windowTitle: String, trustsRequests: Bool) -> Bool {
+        if action.doubleCheck == true { return true }
         guard needsApproval(action, elementLabel: elementLabel, dropLabel: dropLabel, appBundleID: appBundleID) else { return false }
-        guard sendsWhenAsked, action.askedFor != nil, !matches(appBundleID, terminals) else { return true }
-        switch action.kind {
-        case .click, .doubleClick:
-            // The button has to look the part. One it can't read still asks.
-            let label = words(elementLabel ?? "")
-            return label.isEmpty || label.contains(where: moreThanSending.contains)
-        case .key:
-            return KeyCombo(action.text ?? "")?.key != "return"
-        case .type:
-            return false
-        case .drag:
-            return action.askedFor != .upload || isRiskyDrop(dropLabel)
-        case .rightClick, .scroll, .openApp, .openURL, .wait:
-            return true
-        }
+        guard trustsRequests, action.askedFor == true else { return true }
+        let title = windowTitle.lowercased()
+        return isBig(elementLabel) || isBig(dropLabel) || bigPlaces.contains(where: title.contains)
+    }
+
+    /// Longer labels are content, such as a mail about an order.
+    private static func isBig(_ label: String?) -> Bool {
+        let label = words(label ?? "")
+        return label.count <= 6 && label.contains(where: bigWords.contains)
     }
 
     public static func needsApproval(_ action: Action, elementLabel: String?, dropLabel: String? = nil, appBundleID: String?) -> Bool {
