@@ -1,9 +1,6 @@
 import AppKit
 import CouchdiveCore
 
-@MainActor
-private final class Flag { var value = false }
-
 /// The conversation: listen, think, speak, act, look again.
 @MainActor
 final class Couch: ObservableObject {
@@ -40,8 +37,9 @@ final class Couch: ObservableObject {
     init() {
         hands.onEscape = { [weak self] in self?.stop() }
         listener.onPartial = { [weak self] text in
-            self?.caption = text
+            self?.heardPartly(text)
         }
+        speaker.onFinish = { [weak self] in self?.forgetOwnVoice() }
     }
 
     convenience init(previewCaption: String) {
@@ -50,6 +48,27 @@ final class Couch: ObservableObject {
     }
 
     // MARK: Hands-free
+
+    /// Talking over it makes it go quiet at once.
+    private func heardPartly(_ text: String) {
+        let words = Echo.personWords(in: text, whileSaying: speaker.said(since: listener.startedAt))
+        guard !words.isEmpty else { return }
+        if speaker.isSpeaking {
+            trace.notice("interrupted")
+            speaker.stop()
+        }
+        caption = words
+    }
+
+    /// Starts a clean recording once its own voice has faded, unless the person is already talking.
+    private func forgetOwnVoice() {
+        Task {
+            try? await Task.sleep(for: .milliseconds(200))
+            guard isLive, !isHolding, !speaker.isSpeaking,
+                  Echo.personWords(in: listener.heardSoFar, whileSaying: speaker.said(since: listener.startedAt)).isEmpty else { return }
+            listener.cancel()
+        }
+    }
 
     func toggleLive() {
         guard !isLive else {
@@ -72,6 +91,7 @@ final class Couch: ObservableObject {
                 guard Settings.keepsListening, !isLive else { return }
                 problem = nil
                 isLive = true
+                listener.staysOpen = true
                 trace.notice("listening on")
                 ears = Task { await keepListening() }
             } catch { cannotListen(error) }
@@ -87,6 +107,7 @@ final class Couch: ObservableObject {
     private func endListening() {
         ears?.cancel()
         ears = nil
+        listener.staysOpen = false
         listener.cancel()
         isLive = false
         pausedFor = nil
@@ -100,15 +121,10 @@ final class Couch: ObservableObject {
         pausedFor = nil
     }
 
-    /// The microphone is closed while it talks, so it never hears itself.
+    /// Goes on while it talks, so the person can interrupt it.
     private func keepListening() async {
         var failures = 0
         while !Task.isCancelled {
-            if speaker.isSpeaking {
-                await speaker.finish()
-                try? await Task.sleep(for: .milliseconds(250))
-                continue
-            }
             let other = Microphone.otherApp
             if other == nil { listensAnyway = false }
             let blocker = listensAnyway ? nil : other
@@ -127,7 +143,13 @@ final class Couch: ObservableObject {
                 if failures >= 5 {
                     throw CouchError("Speech recognition isn't working: \(listener.failure ?? "unknown error") Check that Dictation is on in Keyboard settings.")
                 }
-                if heard.isEmpty { try? await Task.sleep(for: .milliseconds(200)) } else { hear(heard) }
+                if heard.isEmpty {
+                    try? await Task.sleep(for: .milliseconds(200))
+                } else {
+                    let own = speaker.said(since: listener.startedAt)
+                    let words = Echo.personWords(in: heard, whileSaying: own)
+                    if !words.isEmpty { hear(words, overOwnVoice: !own.isEmpty) }
+                }
             } catch is CancellationError {
                 try? await Task.sleep(for: .milliseconds(150))
             } catch {
@@ -138,9 +160,11 @@ final class Couch: ObservableObject {
         }
     }
 
-    private func hear(_ words: String) {
+    private func hear(_ words: String, overOwnVoice: Bool) {
         trace.notice("heard \(words.count) characters, running \(self.isRunning), replying \(self.pendingReply != nil)")
         if Safety.isGoodbye(words) { return toggleLive() }
+        // A yes mixed with its own voice is not good enough to approve something. It asks again.
+        if isAwaitingApproval, overOwnVoice, Safety.answer(words) == .yes { return deliverReply("") }
         if pendingReply != nil { return deliverReply(words) }
         if isRunning {
             if Safety.isStop(words) { return stop() }
@@ -186,7 +210,8 @@ final class Couch: ObservableObject {
             do {
                 try await Listener.authorize()
                 guard isHolding else { return }
-                try listener.start()
+                try await listener.start()
+                guard isHolding else { return listener.cancel() }
                 mood = .listening
                 caption = "Listening…"
             } catch { report(error) }
@@ -261,14 +286,12 @@ final class Couch: ObservableObject {
                 mood = .thinking
                 heardMore = false
                 let view = try await Eyes.look()
-                let isSpoken = Flag()
                 let step = try await Brain().next(prompt: prompt(view), jpeg: view.jpeg) { [weak self] say in
-                    guard !Task.isCancelled else { return }
-                    isSpoken.value = true
-                    self?.tell(say)
+                    if !Task.isCancelled, !say.isEmpty { self?.caption = say }
                 }
                 try Task.checkCancellation()
-                if !isSpoken.value { tell(step.say) }
+                // Out loud only when it needs the person or has their answer.
+                if step.status != .working { tell(step.say) } else if !step.say.isEmpty { caption = step.say }
                 if !step.say.isEmpty { log.append("You said: \(step.say)") }
 
                 switch step.status {
@@ -290,7 +313,11 @@ final class Couch: ObservableObject {
                     log.append("Person: \(reply)")
                 case .working:
                     mood = .working
-                    try await act(step.actions, in: view)
+                    do { try await act(step.actions, in: view) } catch let pause as PersonTookOver {
+                        trace.notice("waiting for the person's hands")
+                        caption = pause.localizedDescription
+                        try await hands.waitForQuietHands()
+                    }
                 }
             }
             settle("This is taking too many steps, so I stopped. Want to try it another way?")
@@ -322,6 +349,9 @@ final class Couch: ObservableObject {
             } catch let error as CouchError {
                 log.append("Failed: \(what). \(error.localizedDescription)")
                 return
+            } catch let pause as PersonTookOver {
+                log.append("Interrupted, maybe halfway: \(what). The person used the mouse or keyboard. Check the screen, then carry on with the task.")
+                throw pause
             }
         }
     }
@@ -373,14 +403,6 @@ final class Couch: ObservableObject {
 
     private func tell(_ text: String) {
         guard !text.isEmpty else { return }
-        if isLive {
-            // Whatever the person was halfway through saying still counts.
-            let cutOff = listener.interrupt()
-            if !cutOff.isEmpty, isRunning, pendingReply == nil {
-                hear(cutOff)
-                guard isRunning else { return }
-            }
-        }
         caption = text
         speaker.say(text)
     }

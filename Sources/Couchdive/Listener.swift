@@ -1,4 +1,4 @@
-import AVFoundation
+@preconcurrency import AVFoundation
 import Speech
 
 /// How loud the microphone is right now, 0 to 1.
@@ -7,18 +7,46 @@ final class Meter: ObservableObject {
     @Published var level = 0.0
 }
 
+/// Passes the microphone on. Between two recordings it keeps the sound, so no first word gets lost.
+private final class AudioFeed: @unchecked Sendable {
+    static let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
+    private let lock = NSLock()
+    private var recognition: Recognition?
+    private var waiting: [AVAudioPCMBuffer] = []
+
+    func push(_ buffer: AVAudioPCMBuffer) {
+        lock.withLock {
+            if let recognition { return recognition.hear(buffer) }
+            waiting = waiting.suffix(100) + [buffer]
+        }
+    }
+
+    func connect(_ recognition: Recognition?) {
+        lock.withLock {
+            self.recognition = recognition
+            if let recognition { waiting.forEach(recognition.hear) }
+            waiting = []
+        }
+    }
+}
+
 /// Microphone to text, on this Mac only. Audio is never saved or sent anywhere.
 @MainActor
 final class Listener {
-    private var engine = AVAudioEngine()
-    private var request: SFSpeechAudioBufferRecognitionRequest?
-    private var recognition: SFSpeechRecognitionTask?
+    private var engine: AVAudioEngine?
+    private var engineChanges: NSObjectProtocol?
+    private let feed = AudioFeed()
+    private var recognition: Recognition?
+    private var newerLocale: (wanted: Locale, found: Locale?)?
     private var transcript = ""
     private var lastChange = Date()
     private var isFinal = false
     private var session = 0
+    /// Keeps the microphone open between one sentence and the next.
+    var staysOpen = false { didSet { if !staysOpen, recognition == nil { closeMicrophone() } } }
     /// Why recognition last ended without hearing anything, other than silence.
     private(set) var failure: String?
+    private(set) var startedAt = Date()
     var onPartial: (String) -> Void = { _ in }
     let meter = Meter()
 
@@ -34,83 +62,77 @@ final class Listener {
         }
     }
 
-    func start() throws {
+    func start() async throws {
         cancel()
-        let locale = Settings.listeningLocale
-        guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.supportsOnDeviceRecognition else {
-            throw CouchError("This Mac can't recognise \(locale.identifier) offline yet. Turn on Dictation for that language in Keyboard settings.")
+        let current = session
+        let recognition = try await makeRecognition(session: current + 1)
+        guard session == current else {
+            recognition.cancel()
+            throw CancellationError()
         }
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.requiresOnDeviceRecognition = true
-        request.addsPunctuation = true
-        self.request = request
+        session += 1
         transcript = ""
         isFinal = false
         failure = nil
         lastChange = Date()
-        session += 1
-        let current = session
-
-        // A fresh engine each time: an old one crashes after the headphones change.
-        engine = AVAudioEngine()
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { throw CouchError("I can't find a microphone.") }
-        Self.tap(input, format: format, into: request) { [meter] level in
-            Task { @MainActor in meter.level = level }
-        }
-        do {
-            engine.prepare()
-            try engine.start()
-        } catch {
+        startedAt = Date()
+        self.recognition = recognition
+        do { try openMicrophone() } catch {
             cancel()
-            throw CouchError("The microphone didn't start: \(error.localizedDescription)")
+            throw error
         }
-        recognition = recognizer.recognitionTask(with: request) { result, error in
-            let text = result?.bestTranscription.formattedString
-            let ended = error != nil || result?.isFinal == true
-            let isSilence = (error as NSError?)?.code == 1110
-            let failure = isSilence ? nil : error?.localizedDescription
-            Task { @MainActor [weak self] in self?.receive(text, ended: ended, failure: failure, session: current) }
-        }
+        feed.connect(recognition)
     }
 
-    /// Stops the microphone and waits briefly for the last words.
+    private func makeRecognition(session: Int) async throws -> Recognition {
+        let wanted = Settings.listeningLocale
+        let onText: OnText = { text, ended, failure in
+            Task { @MainActor [weak self] in self?.receive(text, ended: ended, failure: failure, session: session) }
+        }
+        #if compiler(>=6.2)
+        if #available(macOS 26, *) {
+            if newerLocale?.wanted != wanted { newerLocale = (wanted, await NewerRecognition.locale(for: wanted)) }
+            if let locale = newerLocale?.found { return NewerRecognition(locale: locale, onText: onText) }
+        }
+        #endif
+        return try OlderRecognition(locale: wanted, onText: onText)
+    }
+
+    /// Waits briefly for the last words.
     func finish() async -> String {
-        guard request != nil else { return "" }
+        guard recognition != nil else { return "" }
         let current = session
-        stopMicrophone()
-        request?.endAudio()
+        feed.connect(nil)
+        recognition?.endAudio()
+        if !staysOpen { closeMicrophone() }
         let deadline = Date().addingTimeInterval(1.5)
         while !isFinal, session == current, Date() < deadline { try? await Task.sleep(for: .milliseconds(30)) }
         // A newer recording may have started while this one was wrapping up.
         guard session == current else { return "" }
         let heard = transcript
-        cancel()
+        // Not cancel(): what was said since then belongs to the next recording.
+        session += 1
+        recognition?.cancel()
+        recognition = nil
         return heard
     }
 
-    var isHearing: Bool { request != nil && !transcript.isEmpty }
-
-    /// Closes the microphone at once and returns what was heard so far.
-    func interrupt() -> String {
-        let heard = request == nil ? "" : transcript
-        cancel()
-        return heard
-    }
+    var isHearing: Bool { recognition != nil && !transcript.isEmpty }
+    var heardSoFar: String { recognition == nil ? "" : transcript }
 
     /// Listens until the person stops talking, or says nothing at all. Drops everything if it may no longer listen.
     func listenForReply(timeout: Double, while isAllowed: () -> Bool = { true }) async throws -> String {
-        try start()
+        try await start()
         let current = session
-        let started = Date()
         while !Task.isCancelled, session == current, !isFinal {
             guard isAllowed() else {
                 cancel()
+                closeMicrophone()
                 throw CancellationError()
             }
             try? await Task.sleep(for: .milliseconds(80))
-            if transcript.isEmpty ? Date().timeIntervalSince(started) > timeout : Date().timeIntervalSince(lastChange) > 1.3 { break }
+            // Long enough to search for a word in a second language.
+            if transcript.isEmpty ? Date().timeIntervalSince(startedAt) > timeout : Date().timeIntervalSince(lastChange) > 1.6 { break }
         }
         if Task.isCancelled || session != current {
             if session == current { cancel() }
@@ -121,10 +143,10 @@ final class Listener {
 
     func cancel() {
         session += 1
-        stopMicrophone()
+        feed.connect(nil)
         recognition?.cancel()
         recognition = nil
-        request = nil
+        if !staysOpen { closeMicrophone() }
     }
 
     private func receive(_ text: String?, ended: Bool, failure: String?, session: Int) {
@@ -137,24 +159,91 @@ final class Listener {
         if ended {
             isFinal = true
             self.failure = failure
+            if let failure {
+                trace.error("recognition failed: \(failure, privacy: .public)")
+                // Try the older one next time.
+                newerLocale?.found = nil
+            }
         }
     }
 
-    private func stopMicrophone() {
+    // MARK: Microphone
+
+    private func openMicrophone() throws {
+        guard engine == nil else { return }
+        let engine = AVAudioEngine()
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0, let converter = AVAudioConverter(from: format, to: AudioFeed.format) else {
+            throw CouchError("I can't find a microphone.")
+        }
+        Self.tap(input, format: format, converter: converter, into: feed) { [meter] level in
+            Task { @MainActor in meter.level = level }
+        }
+        do {
+            engine.prepare()
+            try engine.start()
+        } catch {
+            input.removeTap(onBus: 0)
+            throw CouchError("The microphone didn't start: \(error.localizedDescription)")
+        }
+        self.engine = engine
+        // Other headphones, another microphone: this engine is done, and the next recording opens a new one.
+        engineChanges = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.closeMicrophone()
+                self?.isFinal = true
+            }
+        }
+    }
+
+    private func closeMicrophone() {
+        guard let engine else { return }
+        if let engineChanges { NotificationCenter.default.removeObserver(engineChanges) }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
+        self.engine = nil
         meter.level = 0
     }
 
     /// The tap runs on the audio thread, so it must not belong to the main actor.
-    private nonisolated static func tap(_ input: AVAudioInputNode, format: AVAudioFormat, into request: SFSpeechAudioBufferRecognitionRequest,
+    private nonisolated static func tap(_ input: AVAudioInputNode, format: AVAudioFormat, converter: AVAudioConverter, into feed: AudioFeed,
                                        onLevel: @escaping @Sendable (Double) -> Void) {
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-            request.append(buffer)
+            if let converted = convert(buffer, with: converter) { feed.push(converted) }
             guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
             let power = (0..<Int(buffer.frameLength)).reduce(Float(0)) { $0 + samples[$1] * samples[$1] } / Float(buffer.frameLength)
             // -55 dB is a quiet room, -15 dB is talking close to the Mac.
             onLevel(min(1, max(0, (10 * log10(Double(power) + 1e-9) + 55) / 40)))
         }
+    }
+
+    private nonisolated static func convert(_ buffer: AVAudioPCMBuffer, with converter: AVAudioConverter) -> AVAudioPCMBuffer? {
+        let frames = Double(buffer.frameLength) * AudioFeed.format.sampleRate / buffer.format.sampleRate
+        guard let output = AVAudioPCMBuffer(pcmFormat: AudioFeed.format, frameCapacity: AVAudioFrameCount(frames) + 32) else { return nil }
+        var isUsed = false
+        converter.convert(to: output, error: nil) { _, status in
+            status.pointee = isUsed ? .noDataNow : .haveData
+            defer { isUsed = true }
+            return isUsed ? nil : buffer
+        }
+        return output.frameLength > 0 ? output : nil
+    }
+
+    /// Plays a sound file into the recogniser at normal speed, as if it came from the microphone.
+    func transcribe(file: URL) async throws -> String {
+        let recognition = try await makeRecognition(session: session)
+        self.recognition = recognition
+        transcript = ""
+        isFinal = false
+        let file = try AVAudioFile(forReading: file)
+        guard let converter = AVAudioConverter(from: file.processingFormat, to: AudioFeed.format) else { throw CouchError("I can't read that file.") }
+        while file.framePosition < file.length {
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 1024) else { break }
+            try file.read(into: buffer, frameCount: 1024)
+            if let converted = Self.convert(buffer, with: converter) { recognition.hear(converted) }
+            try await Task.sleep(for: .seconds(1024 / file.processingFormat.sampleRate))
+        }
+        return await finish()
     }
 }

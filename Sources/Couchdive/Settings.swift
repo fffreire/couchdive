@@ -10,9 +10,9 @@ struct CouchError: LocalizedError {
     init(_ message: String) { errorDescription = message }
 }
 
-/// Ends the whole task, unlike a CouchError, which the model gets to work around.
+/// The person used the mouse or keyboard. The task waits for them, then goes on from what's on screen.
 struct PersonTookOver: LocalizedError {
-    let errorDescription: String? = "You took the mouse, so I stopped."
+    let errorDescription: String? = "Waiting while you use the Mac…"
 }
 
 enum Settings {

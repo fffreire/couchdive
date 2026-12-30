@@ -1,12 +1,16 @@
 import AVFoundation
 import NaturalLanguage
 
-/// Says everything out loud with the best voice installed for the language of the text.
+/// Says things out loud with the best voice installed for the language of the text.
 @MainActor
 final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     private let synthesizer = AVSpeechSynthesizer()
     private var waiting: [CheckedContinuation<Void, Never>] = []
     private var pending: Set<ObjectIdentifier> = []
+    private var said: [String] = []
+    private var saidUntil = Date.distantPast
+    /// It got to the end without being interrupted.
+    var onFinish: () -> Void = {}
 
     override init() {
         super.init()
@@ -15,17 +19,25 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 
     var isSpeaking: Bool { !pending.isEmpty }
 
+    /// What may still be in a recording that started at this moment.
+    func said(since start: Date) -> String {
+        isSpeaking || saidUntil > start ? said.joined(separator: " ") : ""
+    }
+
     func say(_ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = Self.voice(for: text)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * Float(Settings.speechRate)
+        if !isSpeaking { said = [] }
+        said.append(text)
         pending.insert(ObjectIdentifier(utterance))
         synthesizer.speak(utterance)
     }
 
     func stop() {
+        if isSpeaking { saidUntil = Date() }
         synthesizer.stopSpeaking(at: .immediate)
         pending = []
         resumeWaiting()
@@ -39,7 +51,11 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         let id = ObjectIdentifier(utterance)
         Task { @MainActor in
-            if pending.remove(id) != nil, pending.isEmpty { resumeWaiting() }
+            if pending.remove(id) != nil, pending.isEmpty {
+                saidUntil = Date()
+                onFinish()
+                resumeWaiting()
+            }
         }
     }
 
