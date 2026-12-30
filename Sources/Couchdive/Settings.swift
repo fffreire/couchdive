@@ -29,6 +29,7 @@ enum Settings {
         get { defaults.object(forKey: "keepsListening") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "keepsListening") }
     }
+    static var sendsWhenAsked: Bool { defaults.bool(forKey: "sendsWhenAsked") }
     static var listeningLocale: Locale {
         let id = defaults.string(forKey: "listeningLocale") ?? ""
         return id.isEmpty ? Locale(identifier: Locale.preferredLanguages.first ?? "en-US") : Locale(identifier: id)

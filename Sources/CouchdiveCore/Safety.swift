@@ -10,8 +10,29 @@ public enum Safety {
         "enviar", "pagar", "comprar", "apagar", "excluir", "deletar", "eliminar", "publicar", "confirmar", "borrar",
     ]
     /// Apps where Return sends a message or runs a command.
-    static let returnIsRisky = ["mobilesms", "slack", "discord", "whatsapp", "telegram", "teams", "messenger", "signal",
-                                "terminal", "iterm", "warp", "ghostty", "kitty", "alacritty"]
+    static let chats = ["mobilesms", "slack", "discord", "whatsapp", "telegram", "teams", "messenger", "signal"]
+    static let terminals = ["terminal", "iterm", "warp", "ghostty", "kitty", "alacritty"]
+    /// A button with one of these does more than send a message or a file.
+    static let moreThanSending = riskyWords.subtracting(["send", "enviar"])
+        .union(["money", "payment", "cash", "funds", "install", "run", "dinheiro", "pagamento", "dinero", "pago", "instalar"])
+
+    /// Whether to ask first, once the person has chosen to skip the question for messages and uploads they asked for.
+    public static func needsApproval(_ action: Action, elementLabel: String?, appBundleID: String?, sendsWhenAsked: Bool) -> Bool {
+        guard needsApproval(action, elementLabel: elementLabel, appBundleID: appBundleID) else { return false }
+        guard sendsWhenAsked, action.askedFor != nil, !matches(appBundleID, terminals) else { return true }
+        switch action.kind {
+        case .click, .doubleClick:
+            // The button has to look the part. One it can't read still asks.
+            let label = words(elementLabel ?? "")
+            return label.isEmpty || label.contains(where: moreThanSending.contains)
+        case .key:
+            return KeyCombo(action.text ?? "")?.key != "return"
+        case .type:
+            return false
+        case .rightClick, .scroll, .openApp, .openURL, .wait:
+            return true
+        }
+    }
 
     public static func needsApproval(_ action: Action, elementLabel: String?, appBundleID: String?) -> Bool {
         if action.risky { return true }
@@ -62,8 +83,12 @@ public enum Safety {
     public static func isWorthAnswering(_ spoken: String) -> Bool { words(spoken).count > 1 }
 
     private static func isReturnRisky(_ bundleID: String?) -> Bool {
+        matches(bundleID, chats + terminals)
+    }
+
+    private static func matches(_ bundleID: String?, _ apps: [String]) -> Bool {
         let id = (bundleID ?? "").lowercased()
-        return returnIsRisky.contains { id.contains($0) }
+        return apps.contains { id.contains($0) }
     }
 
     private static func words(_ text: String) -> [String] {

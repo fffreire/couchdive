@@ -46,7 +46,7 @@ It isn't made for getting past bot checks, and it hands CAPTCHAs over to you.
 
 ## You stay in charge
 
-- It asks before it sends, pays, deletes or posts. Say yes or no, or click. Silence means no.
+- It asks before it sends, pays, deletes or posts. Say yes or no, or click. Silence means no. In Settings you can let it send messages and upload files without asking when you told it to; everything else still asks.
 - Esc or saying "stop" stops what it's doing. Talk over it and it goes quiet. Use the mouse yourself and it waits, then carries on.
 - It pauses while another app uses the microphone, so nobody on a call can give it orders (macOS 14.2 or later). Click "Listen anyway" on the bar if you want it on during a call.
 - It never types into password fields.

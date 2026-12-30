@@ -231,3 +231,32 @@ func imagesFitTheModelLimit(size: CGSize) {
         #expect(Echo.personWords(in: "Send it.", whileSaying: "") == "Send it.")
     }
 }
+
+@Suite struct SendingWhenAsked {
+    private func asks(_ kind: Action.Kind, _ label: String? = nil, text: String? = nil, app: String? = nil, askedFor: Action.Request? = .send, isOn: Bool = true) -> Bool {
+        Safety.needsApproval(Action(kind: kind, text: text, risky: true, askedFor: askedFor), elementLabel: label, appBundleID: app, sendsWhenAsked: isOn)
+    }
+
+    @Test func justSendsWhatWasAskedFor() {
+        #expect(!asks(.click, "Send"))
+        #expect(!asks(.click, "Upload", askedFor: .upload))
+        #expect(!asks(.key, text: "return", app: "net.whatsapp.WhatsApp"))
+        #expect(!asks(.key, text: "cmd+return", app: "com.apple.mail"))
+    }
+
+    @Test func asksWhenItWasNotAskedForOrIsOff() {
+        #expect(asks(.click, "Send", askedFor: nil))
+        #expect(asks(.click, "Send", isOn: false))
+        #expect(asks(.key, text: "return", app: "net.whatsapp.WhatsApp", askedFor: nil))
+    }
+
+    @Test(arguments: ["Pay now", "Send money", "Send payment", "Delete", "Install", "Buy", "Confirm order", "Uninstall", "Run", ""])
+    func otherButtonsAlwaysAsk(label: String) { #expect(asks(.click, label)) }
+
+    @Test func commandsAndDeletingAlwaysAsk() {
+        #expect(asks(.key, text: "return", app: "com.apple.Terminal"))
+        #expect(asks(.type, text: "rm x\n", app: "com.googlecode.iterm2"))
+        #expect(asks(.key, text: "cmd+delete", app: "com.apple.finder"))
+        #expect(asks(.openURL, text: "https://example.com"))
+    }
+}
