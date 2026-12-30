@@ -11,9 +11,9 @@ enum Checks {
             case ("--check-brain", _): try await checkBrain()
             case ("--check-eyes", _): try await checkEyes()
             case ("--plot-motion", let path?): try plotMotion(to: path)
-            case ("--render-ui", let path?): try renderSettings(to: path)
+            case ("--render-ui", let path?): try renderUI(to: path)
             default:
-                print("Usage: Couchdive [--check-brain | --check-eyes | --plot-motion file.svg | --render-ui file.png]")
+                print("Usage: Couchdive [--check-brain | --check-eyes | --plot-motion file.svg | --render-ui name]")
                 return 2
             }
             return 0
@@ -77,13 +77,18 @@ enum Checks {
         try svg.write(toFile: path, atomically: true, encoding: .utf8)
     }
 
-    private static func renderSettings(to path: String) throws {
-        let view = NSHostingView(rootView: SettingsView {})
-        view.frame = NSRect(x: 0, y: 0, width: 500, height: 660)
+    private static func renderUI(to path: String) throws {
+        try render(SettingsView {}.frame(height: 700), to: path + "-settings.png")
+        try render(BarView(couch: Couch()) {}.padding(20), to: path + "-bar.png")
+    }
+
+    private static func render(_ content: some View, to path: String) throws {
+        let view = NSHostingView(rootView: content)
+        view.frame = NSRect(origin: .zero, size: view.fittingSize)
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = view
         view.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw CouchError("No bitmap.") }
         view.cacheDisplay(in: view.bounds, to: bitmap)
         try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))

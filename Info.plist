@@ -11,7 +11,7 @@
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>Couchdive listens while you hold the talk shortcut, after it asks you a question, or all the time if you turn on Keep listening.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Couchdive listens while its bar shows a waveform. Click the waveform to turn it off.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>Couchdive turns your voice into text on this Mac.</string>
 </dict>
 </plist>

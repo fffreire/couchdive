@@ -1,5 +1,9 @@
 import Foundation
+import os
 import Security
+
+/// States and errors only, never what was said or seen.
+let trace = Logger(subsystem: "app.couchdive.mac", category: "couch")
 
 struct CouchError: LocalizedError {
     let errorDescription: String?
@@ -22,7 +26,7 @@ enum Settings {
     static var voiceID: String { defaults.string(forKey: "voiceID") ?? "" }
     static var speechRate: Double { defaults.object(forKey: "speechRate") as? Double ?? 1.05 }
     static var keepsListening: Bool {
-        get { defaults.bool(forKey: "keepsListening") }
+        get { defaults.object(forKey: "keepsListening") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "keepsListening") }
     }
     static var listeningLocale: Locale {

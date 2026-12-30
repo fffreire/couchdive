@@ -15,6 +15,9 @@ final class Couch: ObservableObject {
     @Published private(set) var isLive = false
     /// Hands-free, but another app has the microphone.
     @Published private(set) var isDeaf = false
+    /// Why it can't listen, shown until it can.
+    @Published private(set) var problem: String?
+    var meter: Meter { listener.meter }
 
     private let speaker = Speaker()
     private let listener = Listener()
@@ -36,10 +39,8 @@ final class Couch: ObservableObject {
     init() {
         hands.onEscape = { [weak self] in self?.stop() }
         listener.onPartial = { [weak self] text in
-            guard let self, mood == .listening else { return }
-            caption = text
+            self?.caption = text
         }
-        if Settings.keepsListening, Permissions().voice { startListening() }
     }
 
     // MARK: Hands-free
@@ -48,22 +49,33 @@ final class Couch: ObservableObject {
         guard !isLive else {
             stop()
             endListening()
-            return settle("OK, I've stopped listening.")
+            Settings.keepsListening = false
+            trace.notice("listening off")
+            return
         }
+        Settings.keepsListening = true
+        startListening()
+    }
+
+    /// On from the moment the app opens, unless the person turned it off.
+    func startListening() {
+        guard Settings.keepsListening, !isLive else { return }
         Task {
             do {
                 try await Listener.authorize()
-                startListening()
-                settle("I'm listening.")
-            } catch { report(error) }
+                guard Settings.keepsListening, !isLive else { return }
+                problem = nil
+                isLive = true
+                trace.notice("listening on")
+                ears = Task { await keepListening() }
+            } catch { cannotListen(error) }
         }
     }
 
-    private func startListening() {
-        ears?.cancel()
-        isLive = true
-        Settings.keepsListening = true
-        ears = Task { await keepListening() }
+    private func cannotListen(_ error: Error) {
+        trace.error("cannot listen: \(error.localizedDescription, privacy: .public)")
+        problem = error.localizedDescription
+        report(error)
     }
 
     private func endListening() {
@@ -72,7 +84,6 @@ final class Couch: ObservableObject {
         listener.cancel()
         isLive = false
         isDeaf = false
-        Settings.keepsListening = false
         deliverReply("")
     }
 
@@ -104,12 +115,13 @@ final class Couch: ObservableObject {
             } catch {
                 guard !Task.isCancelled else { return }
                 endListening()
-                return report(error)
+                return cannotListen(error)
             }
         }
     }
 
     private func hear(_ words: String) {
+        trace.notice("heard \(words.count) characters, running \(self.isRunning), replying \(self.pendingReply != nil)")
         if Safety.isGoodbye(words) { return toggleLive() }
         if pendingReply != nil { return deliverReply(words) }
         if isRunning {
@@ -119,6 +131,8 @@ final class Couch: ObservableObject {
         } else if !Safety.isStop(words), Safety.isWorthAnswering(words) {
             hands.watchPerson()
             task = Task { await run(words) }
+        } else {
+            caption = ""
         }
     }
 
@@ -164,7 +178,7 @@ final class Couch: ObservableObject {
     func releaseToTalk() {
         guard isHolding else { return }
         isHolding = false
-        if Date().timeIntervalSince(heldSince) < 0.35 {
+        if Date().timeIntervalSince(heldSince) < 0.5 {
             listener.cancel()
             mood = .idle
             caption = ""
@@ -190,6 +204,8 @@ final class Couch: ObservableObject {
         hands.watchPerson()
         task = Task { await run(request) }
     }
+
+    func clearCaption() { if mood == .idle { caption = "" } }
 
     func stop() {
         task?.cancel()
@@ -356,5 +372,8 @@ final class Couch: ObservableObject {
         tell(text)
     }
 
-    private func report(_ error: Error) { settle(error.localizedDescription) }
+    private func report(_ error: Error) {
+        trace.error("stopped: \(error.localizedDescription, privacy: .public)")
+        settle(error.localizedDescription)
+    }
 }

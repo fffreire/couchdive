@@ -12,4 +12,4 @@ if [ -z "$COUCHDIVE_SIGN_ID" ]; then
   tccutil reset ScreenCapture app.couchdive.mac >/dev/null 2>&1 || true
 fi
 open /Applications/Couchdive.app
-echo "Couchdive is in your menu bar. Turn on the permissions it lists, then hold Control+Option+Space and talk."
+echo "Couchdive is in your menu bar. Turn on the permissions it lists, then just talk while the bar shows a waveform."

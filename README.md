@@ -18,13 +18,13 @@ cd couchdive
 ./install.sh
 ```
 
-Turn on the permissions it lists. Then tap **Control + Option + Space** and talk. It keeps listening until you tap again or say "stop listening":
+Turn on the permissions it lists. A small bar appears and stays on screen. While it shows a waveform, just talk:
 
 - "Open Calculator and work out 18% of 240"
 - "What does this error mean?"
 - "Reply to Ana that I'll be there at eight"
 
-You can add to a request while it's working. If you'd rather not leave the microphone on, hold the shortcut to talk once.
+Click the waveform to turn listening off or on, or press **Control + Option + Space**, or say "stop listening". You can add to a request while it's working, and drag the bar anywhere.
 
 It thinks with Claude: either your [Claude Code](https://claude.com/claude-code) login or an Anthropic API key, which is kept in your Keychain.
 

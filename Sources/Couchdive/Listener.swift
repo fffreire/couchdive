@@ -1,6 +1,12 @@
 import AVFoundation
 import Speech
 
+/// How loud the microphone is right now, 0 to 1.
+@MainActor
+final class Meter: ObservableObject {
+    @Published var level = 0.0
+}
+
 /// Microphone to text, on this Mac only. Audio is never saved or sent anywhere.
 @MainActor
 final class Listener {
@@ -14,6 +20,7 @@ final class Listener {
     /// Why recognition last ended without hearing anything, other than silence.
     private(set) var failure: String?
     var onPartial: (String) -> Void = { _ in }
+    let meter = Meter()
 
     static func authorize() async throws {
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
@@ -49,7 +56,9 @@ final class Listener {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw CouchError("I can't find a microphone.") }
-        Self.tap(input, format: format, into: request)
+        Self.tap(input, format: format, into: request) { [meter] level in
+            Task { @MainActor in meter.level = level }
+        }
         do {
             engine.prepare()
             try engine.start()
@@ -134,10 +143,18 @@ final class Listener {
     private func stopMicrophone() {
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
+        meter.level = 0
     }
 
     /// The tap runs on the audio thread, so it must not belong to the main actor.
-    private nonisolated static func tap(_ input: AVAudioInputNode, format: AVAudioFormat, into request: SFSpeechAudioBufferRecognitionRequest) {
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in request.append(buffer) }
+    private nonisolated static func tap(_ input: AVAudioInputNode, format: AVAudioFormat, into request: SFSpeechAudioBufferRecognitionRequest,
+                                       onLevel: @escaping @Sendable (Double) -> Void) {
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            request.append(buffer)
+            guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
+            let power = (0..<Int(buffer.frameLength)).reduce(Float(0)) { $0 + samples[$1] * samples[$1] } / Float(buffer.frameLength)
+            // -55 dB is a quiet room, -15 dB is talking close to the Mac.
+            onLevel(min(1, max(0, (10 * log10(Double(power) + 1e-9) + 55) / 40)))
+        }
     }
 }
