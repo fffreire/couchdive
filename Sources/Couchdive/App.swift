@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateBar()
         couch.startListening()
         let permissions = Permissions()
+        trace.notice("permissions: accessibility \(permissions.accessibility), screen \(permissions.screen), voice \(permissions.voice)")
         if !permissions.accessibility || !permissions.screen || !permissions.voice { showSettings() }
         if hotKey == nil {
             let alert = NSAlert()

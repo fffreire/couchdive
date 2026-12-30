@@ -15,5 +15,10 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONS" -o "$APP/Contents/Resources/Couchdive.icns"
 rm -rf "$ICONS"
-codesign --force --sign "${COUCHDIVE_SIGN_ID:--}" "$APP"
+if [ -z "$COUCHDIVE_SIGN_ID" ] && [ -f .keep-permissions ]; then
+  # Chosen with ./install.sh --keep-permissions: macOS recognises the app by name, not by exact build.
+  codesign --force --sign - -r='designated => identifier "app.couchdive.mac"' "$APP"
+else
+  codesign --force --sign "${COUCHDIVE_SIGN_ID:--}" "$APP"
+fi
 echo "Built $APP"
