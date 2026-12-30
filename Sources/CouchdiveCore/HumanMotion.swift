@@ -10,6 +10,9 @@ public struct MotionSample: Equatable, Sendable {
 /// Pointer movement that looks like a hand did it: a curved path (cubic Bezier), a slow start and stop
 /// (minimum-jerk timing), a duration that grows with distance and shrinks with target size (Fitts's law),
 /// a little tremor, and sometimes an overshoot that gets corrected.
+///
+/// Follows Adarsh S, Venkateshan and Suresh (IJIRT 183343, 2025), except for speed: their formula only
+/// speeds up, so minimum-jerk timing provides the slowdown their text describes.
 public struct HumanMotion<Random: RandomNumberGenerator> {
     public var random: Random
 
@@ -34,7 +37,7 @@ public struct HumanMotion<Random: RandomNumberGenerator> {
     public mutating func path(from start: CGPoint, to end: CGPoint, targetSize: CGSize) -> [MotionSample] {
         let distance = hypot(end.x - start.x, end.y - start.y)
         guard distance > 1 else { return [MotionSample(point: end, delay: 0.01)] }
-        let width = max(4, min(targetSize.width, targetSize.height))
+        let width = max(4, Self.width(of: targetSize, alongX: end.x - start.x, y: end.y - start.y))
         let duration = duration(distance: distance, width: width)
 
         guard distance > 350, uniform(0, 1) < 0.35 else {
@@ -53,7 +56,10 @@ public struct HumanMotion<Random: RandomNumberGenerator> {
     }
 
     /// The hesitation between arriving on a control and pressing it. Different every time.
-    public mutating func pauseBeforeClick() -> Double { logNormal(median: 0.13, spread: 0.45, within: 0.05...0.6) }
+    /// Menus and dropdowns get a longer look.
+    public mutating func pauseBeforeClick(onMenu: Bool = false) -> Double {
+        logNormal(median: onMenu ? 0.26 : 0.13, spread: 0.45, within: 0.05...0.8)
+    }
     /// How long the button stays down.
     public mutating func holdTime() -> Double { logNormal(median: 0.08, spread: 0.25, within: 0.045...0.16) }
     /// The gap between two actions.
@@ -65,7 +71,13 @@ public struct HumanMotion<Random: RandomNumberGenerator> {
 
     mutating func duration(distance: Double, width: Double) -> Double {
         let difficulty = log2(distance / width + 1)
-        return min(1.4, max(0.12, (0.08 + 0.11 * difficulty) * uniform(0.85, 1.2)))
+        return min(1.6, max(0.12, (0.1 + 0.15 * difficulty) * uniform(0.85, 1.15)))
+    }
+
+    /// How wide the target is in the direction the pointer arrives from.
+    static func width(of size: CGSize, alongX dx: Double, y dy: Double) -> Double {
+        let distance = hypot(dx, dy)
+        return min(dx == 0 ? .infinity : size.width * distance / abs(dx), dy == 0 ? .infinity : size.height * distance / abs(dy))
     }
 
     private mutating func stroke(from start: CGPoint, to end: CGPoint, duration: Double) -> [MotionSample] {
@@ -74,7 +86,8 @@ public struct HumanMotion<Random: RandomNumberGenerator> {
         let c1 = control(start, dx, dy, along: uniform(0.2, 0.4), bend: bend)
         let c2 = control(start, dx, dy, along: uniform(0.6, 0.85), bend: bend * uniform(0.3, 1))
         let count = max(3, Int(duration * 120))
-        let tremor = min(1.2, hypot(dx, dy) / 200)
+        let tremor = min(2.5, hypot(dx, dy) / 150)
+        var driftX = 0.0, driftY = 0.0
         var samples: [MotionSample] = []
         samples.reserveCapacity(count)
         for i in 1...count {
@@ -82,8 +95,11 @@ public struct HumanMotion<Random: RandomNumberGenerator> {
             let t = time * time * time * (10 - 15 * time + 6 * time * time)
             let u = 1 - t
             let fade = sin(.pi * time) * tremor
-            let x = u*u*u*start.x + 3*u*u*t*c1.x + 3*u*t*t*c2.x + t*t*t*end.x + uniform(-1, 1) * fade
-            let y = u*u*u*start.y + 3*u*u*t*c1.y + 3*u*t*t*c2.y + t*t*t*end.y + uniform(-1, 1) * fade
+            // Each wobble leans on the last one, so it drifts like a hand instead of buzzing.
+            driftX = 0.7 * driftX + 0.3 * uniform(-1, 1)
+            driftY = 0.7 * driftY + 0.3 * uniform(-1, 1)
+            let x = u*u*u*start.x + 3*u*u*t*c1.x + 3*u*t*t*c2.x + t*t*t*end.x + driftX * fade
+            let y = u*u*u*start.y + 3*u*u*t*c1.y + 3*u*t*t*c2.y + t*t*t*end.y + driftY * fade
             samples.append(MotionSample(point: i == count ? end : CGPoint(x: x, y: y), delay: duration / Double(count)))
         }
         return samples

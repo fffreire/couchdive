@@ -63,7 +63,9 @@ final class Hands {
         let rect = try target(of: action, in: view)
         var point = motion.clickPoint(in: rect)
         try await move(to: point, size: rect.size, started: started)
-        try await Task.sleep(for: .seconds(motion.pauseBeforeClick()))
+        let role = view.elements.first { $0.id == action.element }?.role ?? ""
+        let isMenu = ["PopUpButton", "MenuButton", "MenuItem", "MenuBarItem", "ComboBox"].contains(role)
+        try await Task.sleep(for: .seconds(motion.pauseBeforeClick(onMenu: isMenu)))
         // Pages shift while they load. If the control moved, follow it.
         let now = try target(of: action, in: view)
         if !now.contains(point) {

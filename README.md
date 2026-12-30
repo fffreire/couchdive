@@ -38,6 +38,8 @@ The voices that come with macOS are basic. Better free ones are in System Settin
 
 Lines are pointer paths, dots are clicks. Every path is a different curve that speeds up, slows down and sometimes overshoots. Clicks land anywhere on the button except dead centre, after a pause that is never the same twice. That makes it easy to follow with your eyes, and easy to stop in time.
 
+The model follows [Emulating Human-Like Mouse Movement Using Bezier Curves and Behavioural Models](https://ijirt.org/publishedpaper/IJIRT183343_PAPER.pdf) (Adarsh S, Venkateshan and Suresh, 2025).
+
 It isn't made for getting past bot checks, and it hands CAPTCHAs over to you.
 
 ## You stay in charge

@@ -63,10 +63,39 @@ struct Seeded: RandomNumberGenerator {
         #expect(mean(500, 10) > mean(500, 100))
     }
 
+    /// The paper's example: a 20 px button 500 px away. Its formula gives 805 ms (it prints about 750).
+    @Test func matchesThePapersExample() {
+        var motion = HumanMotion(random: Seeded(state: 7))
+        let times = (0..<2000).map { _ in motion.duration(distance: 500, width: 20) }
+        #expect(abs(times.reduce(0, +) / 2000 - 0.805) < 0.01)
+    }
+
+    @Test func widthDependsOnTheDirectionOfTravel() {
+        let size = CGSize(width: 200, height: 20)
+        #expect(HumanMotion<Seeded>.width(of: size, alongX: 300, y: 0) == 200)
+        #expect(HumanMotion<Seeded>.width(of: size, alongX: 0, y: -300) == 20)
+    }
+
+    @Test func curvesStayOnOneSide() {
+        var motion = HumanMotion(random: Seeded(state: 8))
+        for _ in 0..<200 {
+            let path = motion.path(from: .zero, to: CGPoint(x: 340, y: 0), targetSize: CGSize(width: 60, height: 30))
+            let sides = path.map(\.point.y)
+            // Only tremor may cross the line.
+            #expect(min(abs(sides.min() ?? 0), abs(sides.max() ?? 0)) < 2.5)
+        }
+    }
+
+    @Test func menusGetALongerLook() {
+        var motion = HumanMotion(random: Seeded(state: 9))
+        func mean(_ onMenu: Bool) -> Double { (0..<500).map { _ in motion.pauseBeforeClick(onMenu: onMenu) }.reduce(0, +) / 500 }
+        #expect(mean(true) > mean(false) * 1.5)
+    }
+
     @Test func pausesVaryWithinBounds() {
         var motion = HumanMotion(random: Seeded(state: 6))
         let pauses = (0..<500).map { _ in motion.pauseBeforeClick() }
-        #expect(pauses.allSatisfy { (0.05...0.6).contains($0) })
+        #expect(pauses.allSatisfy { (0.05...0.8).contains($0) })
         #expect(Set(pauses).count > 400)
     }
 }
