@@ -1,54 +1,123 @@
 import AVFoundation
+import CouchdiveCore
 import Speech
 import SwiftUI
 
+@MainActor
+final class BarSide: ObservableObject {
+    /// nil is the normal, horizontal bar.
+    @Published var edge = ScreenEdge(rawValue: UserDefaults.standard.string(forKey: "barEdge") ?? "") {
+        didSet { UserDefaults.standard.set(edge?.rawValue, forKey: "barEdge") }
+    }
+
+    init() {}
+    /// For pictures: setting it here doesn't save it.
+    init(preview: ScreenEdge?) { edge = preview }
+}
+
 /// Always on screen while the app is open: whether it's listening, what it heard and what it's doing.
+/// On the side of the screen it becomes a narrow strip, and words appear next to it only when there are any.
 struct BarView: View {
     @ObservedObject var couch: Couch
+    @ObservedObject var side: BarSide
     let onSettings: () -> Void
 
     var body: some View {
+        Group {
+            switch side.edge {
+            case nil: horizontal
+            case .left?: HStack(spacing: 8) { strip; bubble }
+            case .right?: HStack(spacing: 8) { bubble; strip }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var horizontal: some View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
-                Button(action: couch.toggleLive) {
-                    Group {
-                        if couch.isLive && couch.pausedFor == nil { Waveform(meter: couch.meter) } else { Image(systemName: "mic.slash.fill").foregroundStyle(.secondary) }
-                    }
-                    .frame(width: 34, height: 34)
-                    .background(couch.isLive ? AnyShapeStyle(.orange.opacity(0.2)) : AnyShapeStyle(.quaternary), in: Circle())
-                }
-                .help(couch.isLive ? "Stop listening" : "Start listening")
-                .accessibilityLabel(couch.isLive ? "Stop listening" : "Start listening")
-                Text(text).font(.system(size: 14, weight: .medium)).lineLimit(4)
-                    .foregroundStyle(couch.caption.isEmpty ? .secondary : .primary)
-                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-                    .overlay(DragHandle())
-                if couch.pausedFor != nil, couch.caption.isEmpty {
+                microphone
+                words.frame(maxWidth: .infinity, minHeight: 34, alignment: .leading).overlay(DragHandle())
+                if isPaused, couch.caption.isEmpty {
                     Button("Listen anyway", action: couch.listenAnyway).font(.system(size: 12, weight: .semibold)).foregroundStyle(.orange)
-                        .help("It will hear the call too, and people on it may hear it talk")
+                        .help(listenAnywayHelp)
                 }
-                if couch.mood == .thinking || couch.mood == .working {
-                    Button(action: couch.stop) { Image(systemName: "stop.fill").frame(width: 26, height: 26) }
-                        .help("Stop what it's doing").accessibilityLabel("Stop what it's doing")
-                }
-                Button(action: onSettings) { Image(systemName: "gearshape").foregroundStyle(.secondary).frame(width: 26, height: 26) }
-                    .help("Settings").accessibilityLabel("Settings")
+                stopButton
+                settingsButton
             }
-            .buttonStyle(.plain)
-            if couch.isAwaitingApproval {
-                HStack {
-                    Button("No") { couch.answerApproval(false) }
-                    Button("Allow") { couch.answerApproval(true) }.buttonStyle(.borderedProminent).tint(.orange)
-                    Text("or say yes or no").font(.caption).foregroundStyle(.secondary)
-                }
-            }
+            approval
         }
         .padding(.leading, 8).padding(.trailing, 12).padding(.vertical, 8)
         .frame(width: 380)
-        .background(DragHandle())
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 25))
-        .overlay(RoundedRectangle(cornerRadius: 25).strokeBorder(.primary.opacity(0.1)))
+        .modifier(BarBackground())
     }
+
+    private var strip: some View {
+        VStack(spacing: 8) {
+            microphone.help(couch.caption.isEmpty ? text : "")
+            if isPaused {
+                Button(action: couch.listenAnyway) { Image(systemName: "phone.badge.waveform").foregroundStyle(.orange).frame(width: 26, height: 26) }
+                    .help("\(text). Click to listen anyway. \(listenAnywayHelp).").accessibilityLabel("Listen anyway")
+            }
+            stopButton
+            settingsButton
+            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).frame(width: 34, height: 18).overlay(DragHandle()).help("Drag to move")
+        }
+        .padding(8)
+        .modifier(BarBackground())
+    }
+
+    @ViewBuilder private var bubble: some View {
+        if !couch.caption.isEmpty || couch.isAwaitingApproval {
+            VStack(alignment: .leading, spacing: 10) { words; approval }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .frame(width: 280, alignment: .leading)
+                .modifier(BarBackground())
+        }
+    }
+
+    private var microphone: some View {
+        Button(action: couch.toggleLive) {
+            Group {
+                if couch.isLive && !isPaused { Waveform(meter: couch.meter) } else { Image(systemName: "mic.slash.fill").foregroundStyle(.secondary) }
+            }
+            .frame(width: 34, height: 34)
+            .background(couch.isLive ? AnyShapeStyle(.orange.opacity(0.2)) : AnyShapeStyle(.quaternary), in: Circle())
+        }
+        .help(couch.isLive ? "Stop listening" : "Start listening")
+        .accessibilityLabel(couch.isLive ? "Stop listening" : "Start listening")
+    }
+
+    private var words: some View {
+        Text(text).font(.system(size: 14, weight: .medium)).lineLimit(4)
+            .foregroundStyle(couch.caption.isEmpty ? .secondary : .primary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var stopButton: some View {
+        if couch.mood == .thinking || couch.mood == .working {
+            Button(action: couch.stop) { Image(systemName: "stop.fill").frame(width: 26, height: 26) }
+                .help("Stop what it's doing").accessibilityLabel("Stop what it's doing")
+        }
+    }
+
+    private var settingsButton: some View {
+        Button(action: onSettings) { Image(systemName: "gearshape").foregroundStyle(.secondary).frame(width: 26, height: 26) }
+            .help("Settings").accessibilityLabel("Settings")
+    }
+
+    @ViewBuilder private var approval: some View {
+        if couch.isAwaitingApproval {
+            HStack {
+                Button("No") { couch.answerApproval(false) }.buttonStyle(.bordered)
+                Button("Allow") { couch.answerApproval(true) }.buttonStyle(.borderedProminent).tint(.orange)
+                Text("or say yes or no").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var isPaused: Bool { couch.pausedFor != nil }
+    private let listenAnywayHelp = "It will hear the call too, and people on it may hear it talk"
 
     private var text: String {
         if !couch.caption.isEmpty { return couch.caption }
@@ -56,6 +125,15 @@ struct BarView: View {
         if let app = couch.pausedFor { return "Paused: \(app) is using the mic" }
         if couch.isLive { return "Listening. Just talk." }
         return couch.problem ?? "Not listening. Click the mic to start."
+    }
+}
+
+private struct BarBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .background(DragHandle())
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 25))
+            .overlay(RoundedRectangle(cornerRadius: 25).strokeBorder(.primary.opacity(0.1)))
     }
 }
 

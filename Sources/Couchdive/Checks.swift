@@ -79,7 +79,11 @@ enum Checks {
 
     private static func renderUI(to path: String) throws {
         try render(SettingsView {}.frame(height: 700), to: path + "-settings.png")
-        try render(BarView(couch: Couch()) {}.padding(20), to: path + "-bar.png")
+        for edge in [nil, ScreenEdge.left, .right] {
+            let side = BarSide(preview: edge)
+            let couch = Couch(previewCaption: edge == .right ? "The total is 43.20" : "")
+            try render(BarView(couch: couch, side: side) {}.padding(20), to: "\(path)-bar-\(edge?.rawValue ?? "open").png")
+        }
     }
 
     private static func render(_ content: some View, to path: String) throws {
