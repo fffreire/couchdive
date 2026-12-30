@@ -7,11 +7,11 @@
   <key>CFBundleExecutable</key><string>Couchdive</string>
   <key>CFBundleIconFile</key><string>Couchdive</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleShortVersionString</key><string>0.2.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>Couchdive listens while you hold the talk shortcut, or right after it asks you a question.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Couchdive listens while its bar shows a waveform. Click the waveform to turn it off.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>Couchdive turns your voice into text on this Mac.</string>
 </dict>
 </plist>

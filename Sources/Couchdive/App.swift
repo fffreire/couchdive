@@ -6,8 +6,9 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let couch = Couch()
     private var statusItem: NSStatusItem?
+    private var liveItem: NSMenuItem?
     private var hotKey: HotKey?
-    private var captionPanel: NSPanel?
+    private var barPanel: NSPanel?
     private var askPanel: NSPanel?
     private var settingsWindow: NSWindow?
     private var subscriptions: Set<AnyCancellable> = []
@@ -18,10 +19,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.image = NSImage(systemSymbolName: "sofa.fill", accessibilityDescription: "Couchdive")
         item.menu = menu()
         statusItem = item
+        updateIcon()
         hotKey = HotKey(onPress: { [couch] in couch.holdToTalk() }, onRelease: { [couch] in couch.releaseToTalk() })
-        couch.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.updateCaption() }.store(in: &subscriptions)
+        couch.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.updateIcon(); self?.updateBar() }.store(in: &subscriptions)
 
+        updateBar()
+        couch.startListening()
         let permissions = Permissions()
+        trace.notice("permissions: accessibility \(permissions.accessibility), screen \(permissions.screen), voice \(permissions.voice)")
         if !permissions.accessibility || !permissions.screen || !permissions.voice { showSettings() }
         if hotKey == nil {
             let alert = NSAlert()
@@ -39,7 +44,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func menu() -> NSMenu {
         let menu = NSMenu()
-        menu.addItem(withTitle: "Hold ⌃⌥Space to talk", action: nil, keyEquivalent: "")
+        let live = menu.addItem(withTitle: "Listening", action: #selector(toggleLive), keyEquivalent: "")
+        live.target = self
+        liveItem = live
+        menu.addItem(withTitle: "⌃⌥Space turns it on and off", action: nil, keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Type instead…", action: #selector(showAsk), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Stop", action: #selector(stop), keyEquivalent: "").target = self
@@ -49,33 +57,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return menu
     }
 
-    private func updateCaption() {
-        let panel = captionPanel ?? makeCaptionPanel()
-        captionPanel = panel
-        // Clicks pass straight through, so its own pointer can never land on it.
-        panel.ignoresMouseEvents = !couch.isAwaitingApproval
+    private func updateIcon() {
+        let (symbol, meaning) = couch.pausedFor != nil ? ("mic.slash.fill", "Couchdive, paused while another app uses the microphone")
+            : couch.isLive ? ("waveform.circle.fill", "Couchdive, listening") : ("sofa.fill", "Couchdive")
+        statusItem?.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: meaning)
+        statusItem?.button?.toolTip = meaning
+        liveItem?.state = couch.isLive ? .on : .off
+    }
+
+    @objc private func toggleLive() { couch.toggleLive() }
+
+    private func updateBar() {
+        let panel = barPanel ?? makeBar()
+        barPanel = panel
+        // Clicks pass through while it works, so its own pointer can never press the bar.
+        panel.ignoresMouseEvents = couch.mood == .working
         hideCaption?.cancel()
-        if couch.mood == .idle {
-            let work = DispatchWorkItem { panel.orderOut(nil) }
+        if couch.mood == .idle, !couch.caption.isEmpty {
+            let work = DispatchWorkItem { [couch] in couch.clearCaption() }
             hideCaption = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + (couch.caption.isEmpty ? 0 : 6), execute: work)
-            if couch.caption.isEmpty { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: work)
         }
-        let mouse = NSEvent.mouseLocation
-        if let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main {
-            panel.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - panel.frame.width / 2, y: screen.visibleFrame.minY + 24))
+        if let view = panel.contentView {
+            // Grows upwards and stays where the person dragged it.
+            let size = view.fittingSize, old = panel.frame
+            if size != old.size {
+                var frame = NSRect(x: old.midX - size.width / 2, y: old.minY, width: size.width, height: size.height)
+                // Parked near the top, it grows downwards instead of off the screen.
+                if let top = panel.screen?.visibleFrame.maxY, frame.maxY > top { frame.origin.y = top - frame.height }
+                panel.setFrame(frame, display: true)
+            }
         }
         panel.orderFrontRegardless()
     }
 
-    private func makeCaptionPanel() -> NSPanel {
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 170), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    private func makeBar() -> NSPanel {
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 380, height: 50), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .statusBar
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        panel.contentView = NSHostingView(rootView: CaptionView(couch: couch))
+        panel.contentView = NSHostingView(rootView: BarView(couch: couch) { [weak self] in self?.showSettings() })
+        if let screen = NSScreen.main {
+            panel.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - 190, y: screen.visibleFrame.minY + 16))
+        }
+        panel.setFrameUsingName("bar")
+        panel.setFrameAutosaveName("bar")
+        // A monitor may have been unplugged since.
+        if !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(panel.frame) }) { panel.center() }
         return panel
     }
 

@@ -2,17 +2,39 @@ import AVFoundation
 import Speech
 import SwiftUI
 
-/// What it is doing and saying, at the bottom of the screen.
-struct CaptionView: View {
+/// Always on screen while the app is open: whether it's listening, what it heard and what it's doing.
+struct BarView: View {
     @ObservedObject var couch: Couch
+    let onSettings: () -> Void
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: symbol).foregroundStyle(.orange).symbolEffect(.pulse, isActive: couch.mood != .idle)
-                Text(couch.caption.isEmpty ? "Thinking…" : couch.caption)
-                    .font(.system(size: 15, weight: .medium)).lineLimit(4).fixedSize(horizontal: false, vertical: true)
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Button(action: couch.toggleLive) {
+                    Group {
+                        if couch.isLive && couch.pausedFor == nil { Waveform(meter: couch.meter) } else { Image(systemName: "mic.slash.fill").foregroundStyle(.secondary) }
+                    }
+                    .frame(width: 34, height: 34)
+                    .background(couch.isLive ? AnyShapeStyle(.orange.opacity(0.2)) : AnyShapeStyle(.quaternary), in: Circle())
+                }
+                .help(couch.isLive ? "Stop listening" : "Start listening")
+                .accessibilityLabel(couch.isLive ? "Stop listening" : "Start listening")
+                Text(text).font(.system(size: 14, weight: .medium)).lineLimit(4)
+                    .foregroundStyle(couch.caption.isEmpty ? .secondary : .primary)
+                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                    .overlay(DragHandle())
+                if couch.pausedFor != nil, couch.caption.isEmpty {
+                    Button("Listen anyway", action: couch.listenAnyway).font(.system(size: 12, weight: .semibold)).foregroundStyle(.orange)
+                        .help("It will hear the call too, and people on it may hear it talk")
+                }
+                if couch.mood == .thinking || couch.mood == .working {
+                    Button(action: couch.stop) { Image(systemName: "stop.fill").frame(width: 26, height: 26) }
+                        .help("Stop what it's doing").accessibilityLabel("Stop what it's doing")
+                }
+                Button(action: onSettings) { Image(systemName: "gearshape").foregroundStyle(.secondary).frame(width: 26, height: 26) }
+                    .help("Settings").accessibilityLabel("Settings")
             }
+            .buttonStyle(.plain)
             if couch.isAwaitingApproval {
                 HStack {
                     Button("No") { couch.answerApproval(false) }
@@ -21,20 +43,46 @@ struct CaptionView: View {
                 }
             }
         }
-        .padding(.horizontal, 20).padding(.vertical, 14)
-        .frame(maxWidth: 520)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
-        .frame(width: 560, height: 170, alignment: .bottom)
+        .padding(.leading, 8).padding(.trailing, 12).padding(.vertical, 8)
+        .frame(width: 380)
+        .background(DragHandle())
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 25))
+        .overlay(RoundedRectangle(cornerRadius: 25).strokeBorder(.primary.opacity(0.1)))
     }
 
-    private var symbol: String {
-        switch couch.mood {
-        case .idle: return "sofa.fill"
-        case .listening: return "waveform"
-        case .thinking: return "ellipsis"
-        case .working: return "cursorarrow.motionlines"
-        case .asking: return "hand.raised.fill"
+    private var text: String {
+        if !couch.caption.isEmpty { return couch.caption }
+        if couch.mood == .thinking { return "Thinking…" }
+        if let app = couch.pausedFor { return "Paused: \(app) is using the mic" }
+        if couch.isLive { return "Listening. Just talk." }
+        return couch.problem ?? "Not listening. Click the mic to start."
+    }
+}
+
+/// Drags the bar. SwiftUI swallows the clicks that would normally move a window.
+struct DragHandle: NSViewRepresentable {
+    final class Handle: NSView {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+    }
+
+    func makeNSView(context: Context) -> Handle { Handle() }
+    func updateNSView(_ view: Handle, context: Context) {}
+}
+
+/// Moves with your voice, so you can see that it hears you.
+struct Waveform: View {
+    @ObservedObject var meter: Meter
+    private let shape = [0.45, 0.8, 1, 0.7, 0.4]
+
+    var body: some View {
+        HStack(spacing: 2.5) {
+            ForEach(shape.indices, id: \.self) { i in
+                Capsule().fill(.orange).frame(width: 3, height: 4 + 16 * shape[i] * meter.level)
+            }
         }
+        .animation(.easeOut(duration: 0.1), value: meter.level)
     }
 }
 
@@ -87,7 +135,7 @@ struct SettingsView: View {
                     SecureField("API key", text: $key).onSubmit(saveKey)
                     HStack { Button("Save key", action: saveKey); Text(keyMessage).font(.caption).foregroundStyle(.secondary) }
                 }
-                Text("A screenshot goes to Claude for each step, only while it is doing something you asked for. Your voice never leaves this Mac.")
+                Text("Audio stays on this Mac. What you say goes to Claude as text, with a screenshot for each step. While it listens, that includes anything it hears nearby.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Voice") {
@@ -108,7 +156,7 @@ struct SettingsView: View {
                 }
             }
             Section {
-                Text("Hold ⌃⌥Space and talk. Let go when you're done. Press Esc to stop it, or grab the mouse.")
+                Text("It listens while the bar shows a waveform. Click the waveform, tap ⌃⌥Space or say \"stop listening\" to turn it off. Esc or grabbing the mouse stops what it's doing.")
             }
         }
         .formStyle(.grouped).frame(width: 500, height: 660)

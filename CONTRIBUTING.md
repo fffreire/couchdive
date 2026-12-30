@@ -6,6 +6,6 @@
 
 @fffreire reviews and merges every pull request.
 
-Rebuilding makes macOS forget the permissions, so you'll have to turn them on again. Set `COUCHDIVE_SIGN_ID` to an Apple Development certificate to avoid that.
+Rebuilding makes macOS forget the permissions, so you'll have to turn them on again. Set `COUCHDIVE_SIGN_ID` to an Apple Development certificate to avoid that. Without one, `./install.sh --keep-permissions` also works, but then any app on your Mac that uses Couchdive's identifier could get the same access. Delete `.keep-permissions` and reinstall to go back.
 
 Two things won't be merged: ways around the approval, password or CAPTCHA rules, and code copied from projects whose license doesn't allow it.

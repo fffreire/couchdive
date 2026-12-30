@@ -183,7 +183,7 @@ final class Hands {
 
     private func checkPerson(since started: Date) throws {
         try Task.checkCancellation()
-        if lastPersonInput > started { throw CouchError("You took the mouse, so I let go.") }
+        if lastPersonInput > started { throw PersonTookOver() }
     }
 
     private func pause(_ seconds: Double) async {

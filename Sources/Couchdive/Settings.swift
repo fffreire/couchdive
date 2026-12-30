@@ -1,9 +1,18 @@
 import Foundation
+import os
 import Security
+
+/// States and errors only, never what was said or seen.
+let trace = Logger(subsystem: "app.couchdive.mac", category: "couch")
 
 struct CouchError: LocalizedError {
     let errorDescription: String?
     init(_ message: String) { errorDescription = message }
+}
+
+/// Ends the whole task, unlike a CouchError, which the model gets to work around.
+struct PersonTookOver: LocalizedError {
+    let errorDescription: String? = "You took the mouse, so I stopped."
 }
 
 enum Settings {
@@ -16,6 +25,10 @@ enum Settings {
     static var model: String { defaults.string(forKey: "model") ?? models[0].0 }
     static var voiceID: String { defaults.string(forKey: "voiceID") ?? "" }
     static var speechRate: Double { defaults.object(forKey: "speechRate") as? Double ?? 1.05 }
+    static var keepsListening: Bool {
+        get { defaults.object(forKey: "keepsListening") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "keepsListening") }
+    }
     static var listeningLocale: Locale {
         let id = defaults.string(forKey: "listeningLocale") ?? ""
         return id.isEmpty ? Locale(identifier: Locale.preferredLanguages.first ?? "en-US") : Locale(identifier: id)
