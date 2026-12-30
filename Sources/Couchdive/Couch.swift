@@ -44,6 +44,11 @@ final class Couch: ObservableObject {
         }
     }
 
+    convenience init(previewCaption: String) {
+        self.init()
+        caption = previewCaption
+    }
+
     // MARK: Hands-free
 
     func toggleLive() {

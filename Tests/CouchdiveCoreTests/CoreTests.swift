@@ -177,3 +177,38 @@ func imagesFitTheModelLimit(size: CGSize) {
     #expect(tokens <= 1568 && max(fitted.width, fitted.height) <= 1568)
     #expect(abs(fitted.width / fitted.height - size.width / size.height) < 0.01)
 }
+
+@Suite struct Bar {
+    let screen = CGRect(x: 0, y: 80, width: 1500, height: 850)
+    let strip = CGSize(width: 50, height: 140)
+
+    @Test func turnsOnlyAtTheSides() {
+        func edge(_ x: CGFloat, pointer: CGFloat) -> ScreenEdge? {
+            BarPlacement.edge(bar: CGRect(x: x, y: 300, width: 380, height: 50), pointer: CGPoint(x: pointer, y: 320), screen: screen)
+        }
+        #expect(edge(500, pointer: 700) == nil)
+        #expect(edge(-60, pointer: 100) == .left)
+        #expect(edge(1115, pointer: 1300) == .right)
+        #expect(edge(40, pointer: 300) == nil)
+    }
+
+    @Test func secondScreenToTheLeftWorks() {
+        let second = CGRect(x: -1920, y: 0, width: 1920, height: 1055)
+        #expect(BarPlacement.edge(bar: CGRect(x: -1925, y: 300, width: 380, height: 50), pointer: CGPoint(x: -1700, y: 320), screen: second) == .left)
+        #expect(BarPlacement.edge(bar: CGRect(x: -1000, y: 300, width: 380, height: 50), pointer: CGPoint(x: -800, y: 320), screen: second) == nil)
+    }
+
+    @Test func aWordBubbleGrowsInwards() {
+        let center = CGPoint(x: 1467, y: 400)
+        let small = BarPlacement.frame(size: strip, edge: .right, center: center, bottom: 0, screen: screen)
+        let wide = BarPlacement.frame(size: CGSize(width: 338, height: 140), edge: .right, center: center, bottom: 0, screen: screen)
+        #expect(small.maxX == wide.maxX && small.midY == wide.midY)
+    }
+
+    @Test(arguments: [CGPoint(x: -500, y: -500), CGPoint(x: 5000, y: 5000), CGPoint(x: 700, y: 85)])
+    func neverLeavesTheScreen(center: CGPoint) {
+        for edge in [nil, ScreenEdge.left, .right] {
+            #expect(screen.contains(BarPlacement.frame(size: strip, edge: edge, center: center, bottom: center.y, screen: screen)))
+        }
+    }
+}

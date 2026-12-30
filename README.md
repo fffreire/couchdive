@@ -24,7 +24,7 @@ Turn on the permissions it lists. A small bar appears and stays on screen. While
 - "What does this error mean?"
 - "Reply to Ana that I'll be there at eight"
 
-Click the waveform to turn listening off or on, or press **Control + Option + Space**, or say "stop listening". You can add to a request while it's working, and drag the bar anywhere.
+Click the waveform to turn listening off or on, or press **Control + Option + Space**, or say "stop listening". You can add to a request while it's working, and drag the bar anywhere. Drop it on the left or right side of the screen and it turns into a narrow vertical strip.
 
 It thinks with Claude: either your [Claude Code](https://claude.com/claude-code) login or an Anthropic API key, which is kept in your Keychain.
 

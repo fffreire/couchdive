@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import CouchdiveCore
 import SwiftUI
 
 @MainActor
@@ -9,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var liveItem: NSMenuItem?
     private var hotKey: HotKey?
     private var barPanel: NSPanel?
+    private let side = BarSide()
+    private var dragEnd: Task<Void, Never>?
     private var askPanel: NSPanel?
     private var settingsWindow: NSWindow?
     private var subscriptions: Set<AnyCancellable> = []
@@ -78,17 +81,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hideCaption = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: work)
         }
-        if let view = panel.contentView {
-            // Grows upwards and stays where the person dragged it.
-            let size = view.fittingSize, old = panel.frame
-            if size != old.size {
-                var frame = NSRect(x: old.midX - size.width / 2, y: old.minY, width: size.width, height: size.height)
-                // Parked near the top, it grows downwards instead of off the screen.
-                if let top = panel.screen?.visibleFrame.maxY, frame.maxY > top { frame.origin.y = top - frame.height }
-                panel.setFrame(frame, display: true)
+        if let size = panel.contentView?.fittingSize, size != panel.frame.size { place(panel, size: size, center: nil) }
+        panel.orderFrontRegardless()
+    }
+
+    private func place(_ panel: NSPanel, size: CGSize, center: CGPoint?) {
+        guard let screen = (panel.screen ?? NSScreen.main)?.visibleFrame else { return }
+        let old = panel.frame
+        let bottom = center.map { $0.y - size.height / 2 } ?? old.minY
+        let frame = BarPlacement.frame(size: size, edge: side.edge, center: center ?? CGPoint(x: old.midX, y: old.midY), bottom: bottom, screen: screen)
+        panel.setFrame(frame, display: true)
+    }
+
+    /// Waits for the mouse button to come up, then turns the bar if it was dropped on or pulled off a side.
+    private func barMoved() {
+        guard NSEvent.pressedMouseButtons != 0, dragEnd == nil else { return }
+        dragEnd = Task { [weak self] in
+            while NSEvent.pressedMouseButtons != 0 { try? await Task.sleep(for: .milliseconds(30)) }
+            guard let self, let panel = barPanel else { return }
+            dragEnd = nil
+            let pointer = NSEvent.mouseLocation
+            guard let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) ?? panel.screen else { return }
+            side.edge = BarPlacement.edge(bar: panel.frame, pointer: pointer, screen: screen.visibleFrame)
+            // SwiftUI needs a moment to lay out the other shape.
+            DispatchQueue.main.async {
+                panel.setFrameOrigin(NSPoint(x: pointer.x - 20, y: pointer.y - 20))
+                self.place(panel, size: panel.contentView?.fittingSize ?? panel.frame.size, center: pointer)
             }
         }
-        panel.orderFrontRegardless()
     }
 
     private func makeBar() -> NSPanel {
@@ -98,7 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.backgroundColor = .clear
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        panel.contentView = NSHostingView(rootView: BarView(couch: couch) { [weak self] in self?.showSettings() })
+        panel.contentView = NSHostingView(rootView: BarView(couch: couch, side: side) { [weak self] in self?.showSettings() })
         if let screen = NSScreen.main {
             panel.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - 190, y: screen.visibleFrame.minY + 16))
         }
@@ -106,6 +126,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.setFrameAutosaveName("bar")
         // A monitor may have been unplugged since.
         if !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(panel.frame) }) { panel.center() }
+        NotificationCenter.default.publisher(for: NSWindow.didMoveNotification, object: panel)
+            .sink { [weak self] _ in self?.barMoved() }.store(in: &subscriptions)
         return panel
     }
 
