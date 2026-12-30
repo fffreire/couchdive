@@ -47,7 +47,8 @@ It isn't made for getting past bot checks, and it hands CAPTCHAs over to you.
 ## You stay in charge
 
 - It asks before it sends, pays, deletes or posts. Say yes or no, or click. Silence means no. In Settings you can let it send messages and upload files without asking when you told it to; everything else still asks.
-- Esc or saying "stop" stops what it's doing. Talk over it and it goes quiet. Use the mouse yourself and it waits, then carries on.
+- It has its own orange pointer and works in its own app, so you can keep using your Mac. A few things still need your pointer: it waits until you're not using it, borrows it for a moment and puts it back.
+- Esc or saying "stop" stops what it's doing. Talk over it and it goes quiet.
 - It pauses while another app uses the microphone, so nobody on a call can give it orders (macOS 14.2 or later). Click "Listen anyway" on the bar if you want it on during a call.
 - It never types into password fields.
 - Your voice is turned into text on your Mac. That text goes to Claude, with a screenshot of the display you're using at each step. While it keeps listening, this includes anything it hears nearby, such as a video or someone else talking. It ignores what isn't meant for it, but Claude still sees it.

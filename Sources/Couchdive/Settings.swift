@@ -10,7 +10,7 @@ struct CouchError: LocalizedError {
     init(_ message: String) { errorDescription = message }
 }
 
-/// The person used the mouse or keyboard. The task waits for them, then goes on from what's on screen.
+/// The person used the mouse or keyboard while it was borrowing theirs. The task waits for them, then goes on from what's on screen.
 struct PersonTookOver: LocalizedError {
     let errorDescription: String? = "Waiting while you use the Mac…"
 }

@@ -240,7 +240,7 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
-                Text("It listens while the bar shows a waveform. Click the waveform, tap ⌃⌥Space or say \"stop listening\" to turn it off. It speaks only when it needs you or has your answer, and goes quiet if you talk. Using the mouse makes it wait for you. Esc stops it.")
+                Text("It listens while the bar shows a waveform. Click the waveform, tap ⌃⌥Space or say \"stop listening\" to turn it off. It speaks only when it needs you or has your answer, and goes quiet if you talk. It has its own orange pointer, so you can keep using yours. Now and then it borrows yours for a moment, and waits if you're busy. Esc stops it.")
             }
         }
         .formStyle(.grouped).frame(width: 500, height: 660)

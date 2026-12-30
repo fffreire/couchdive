@@ -14,12 +14,15 @@ struct ScreenElement {
 struct Observation {
     let jpeg: Data
     let imageSize: CGSize
-    /// The captured display, in global top-left coordinates.
+    /// The part of the screen in the picture, in global top-left coordinates.
     let display: CGRect
     let appName: String
     let bundleID: String?
-    let pid: pid_t
+    let app: NSRunningApplication
+    var pid: pid_t { app.processIdentifier }
     let windowTitle: String
+    /// Another app's window is over it.
+    let isCovered: Bool
     let elements: [ScreenElement]
 
     func screenPoint(imageX: Double, imageY: Double) -> CGPoint {
@@ -72,9 +75,10 @@ enum Accessibility {
     }
 
     /// The label of the control under a point, for clicks aimed by pixel.
-    static func label(at point: CGPoint) -> String? {
+    /// With a pid, only that app counts, even when another window covers it.
+    static func label(at point: CGPoint, pid: pid_t?) -> String? {
         var found: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &found) == .success,
+        guard AXUIElementCopyElementAtPosition(pid.map(AXUIElementCreateApplication) ?? AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &found) == .success,
               let found else { return nil }
         return label(found)
     }
@@ -88,7 +92,7 @@ enum Accessibility {
     }
 }
 
-/// Looks at the display with the front window: one screenshot plus the list of controls.
+/// Looks at the app it works in, also when that is behind others: one screenshot plus the list of controls.
 enum Eyes {
     private static let usefulRoles: Set<String> = [
         kAXButtonRole, "AXLink", kAXTextFieldRole, kAXTextAreaRole, kAXCheckBoxRole, kAXRadioButtonRole, kAXPopUpButtonRole,
@@ -96,20 +100,21 @@ enum Eyes {
         kAXRowRole, kAXCellRole, "AXSwitch", "AXTab",
     ]
 
-    static func look() async throws -> Observation {
+    static func look(at target: NSRunningApplication? = nil) async throws -> Observation {
         guard CGPreflightScreenCaptureAccess() else {
             throw CouchError("I can't see the screen. Turn on Screen Recording for Couchdive in System Settings, then reopen me.")
         }
         guard AXIsProcessTrusted() else {
             throw CouchError("I can't use the mouse yet. Turn on Accessibility for Couchdive in System Settings.")
         }
-        guard let app = NSWorkspace.shared.frontmostApplication else { throw CouchError("I can't tell which app is in front.") }
+        guard let app = target ?? NSWorkspace.shared.frontmostApplication else { throw CouchError("I can't tell which app is in front.") }
         let pid = app.processIdentifier
         let appElement = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(appElement, 0.25)
         // Electron apps only describe their controls after being asked.
         AXUIElementSetAttributeValue(appElement, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-        let window = Accessibility.element(appElement, kAXFocusedWindowAttribute)
+        let window = Accessibility.element(appElement, kAXFocusedWindowAttribute) ?? Accessibility.element(appElement, kAXMainWindowAttribute)
+            ?? (Accessibility.value(appElement, kAXWindowsAttribute) as? [AXUIElement])?.first
         let windowFrame = window.flatMap(Accessibility.frame)
 
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -118,21 +123,56 @@ enum Eyes {
             throw CouchError("I can't find a display.")
         }
         let ownApps = content.applications.filter { $0.processID == getpid() }
-        let filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
-        let size = ImageSize.fitting(display.frame.size)
+        let isCovered = windowFrame.map { self.isCovered($0, pid: pid) } ?? !app.isActive
+        let targetApps = content.applications.filter { $0.processID == pid }
+        var isInFront = !isCovered
+        let filter: SCContentFilter
+        if isCovered, let app = targetApps.first {
+            // Behind other windows, look at only this app's own.
+            filter = SCContentFilter(display: display, including: [app], exceptingWindows: [])
+        } else if isCovered, let windowFrame, let hidden = try await hiddenWindow(of: pid, near: windowFrame) {
+            filter = SCContentFilter(desktopIndependentWindow: hidden)
+        } else {
+            isInFront = true
+            filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
+        }
+        // A picture of one app is cropped to its windows, and small ones are worth enlarging.
+        let area = isInFront ? display.frame : filter.contentRect
+        let size = ImageSize.fitting(isInFront ? area.size : CGSize(width: area.width * 2, height: area.height * 2))
+        guard area.width > 1, area.height > 1 else { throw CouchError("\(app.localizedName ?? "That app") has no open window.") }
         let configuration = SCStreamConfiguration()
         configuration.width = Int(size.width)
         configuration.height = Int(size.height)
-        configuration.showsCursor = true
+        configuration.showsCursor = false
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
         guard let jpeg = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.75]) else {
             throw CouchError("The screenshot couldn't be read.")
         }
         let roots = [window, Accessibility.element(appElement, kAXMenuBarAttribute)].compactMap { $0 }
-        return Observation(jpeg: jpeg, imageSize: CGSize(width: image.width, height: image.height), display: display.frame,
-                           appName: app.localizedName ?? "unknown", bundleID: app.bundleIdentifier, pid: pid,
-                           windowTitle: window.flatMap { Accessibility.string($0, kAXTitleAttribute) } ?? "",
+        return Observation(jpeg: jpeg, imageSize: CGSize(width: image.width, height: image.height), display: area,
+                           appName: app.localizedName ?? "unknown", bundleID: app.bundleIdentifier, app: app,
+                           windowTitle: window.flatMap { Accessibility.string($0, kAXTitleAttribute) } ?? "", isCovered: isCovered,
                            elements: controls(in: roots, visible: display.frame))
+    }
+
+    /// On another desktop, or behind a full screen app.
+    private static func hiddenWindow(of pid: pid_t, near frame: CGRect) async throws -> SCWindow? {
+        try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false).windows
+            .filter { $0.owningApplication?.processID == pid && $0.frame.intersects(frame) }
+            .min { abs($0.frame.width - frame.width) + abs($0.frame.height - frame.height) < abs($1.frame.width - frame.width) + abs($1.frame.height - frame.height) }
+    }
+
+    /// isActive isn't enough: an active app can still have its window behind others.
+    private static func isCovered(_ frame: CGRect, pid: pid_t) -> Bool {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        for window in windows where window[kCGWindowLayer as String] as? Int == 0 && (window[kCGWindowAlpha as String] as? Double ?? 1) > 0.1 {
+            guard let bounds = window[kCGWindowBounds as String] as? NSDictionary, let other = CGRect(dictionaryRepresentation: bounds) else { continue }
+            let owner = window[kCGWindowOwnerPID as String] as? pid_t
+            if owner == pid, other.intersects(frame) { return false }
+            let overlap = other.intersection(frame)
+            if owner != pid, owner != getpid(), overlap.width * overlap.height > 0.03 * frame.width * frame.height { return true }
+        }
+        return true
     }
 
     private static func controls(in roots: [AXUIElement], visible: CGRect) -> [ScreenElement] {
