@@ -18,13 +18,15 @@ public struct Action: Codable, Equatable, Sendable {
     public var risky: Bool
     /// The person's own words asked for exactly this message or upload.
     public var askedFor: Request?
+    /// Borrow the person's own pointer, for the few things the second one can't do.
+    public var realPointer: Bool?
 
-    enum CodingKeys: String, CodingKey { case kind, element, x, y, toElement = "to_element", toX = "to_x", toY = "to_y", text, risky, askedFor = "asked_for" }
+    enum CodingKeys: String, CodingKey { case kind, element, x, y, toElement = "to_element", toX = "to_x", toY = "to_y", text, risky, askedFor = "asked_for", realPointer = "real_pointer" }
 
     public init(kind: Kind, element: Int? = nil, x: Double? = nil, y: Double? = nil, toElement: Int? = nil, toX: Double? = nil, toY: Double? = nil,
-                text: String? = nil, risky: Bool = false, askedFor: Request? = nil) {
+                text: String? = nil, risky: Bool = false, askedFor: Request? = nil, realPointer: Bool? = nil) {
         self.kind = kind; self.element = element; self.x = x; self.y = y
-        self.toElement = toElement; self.toX = toX; self.toY = toY; self.text = text; self.risky = risky; self.askedFor = askedFor
+        self.toElement = toElement; self.toX = toX; self.toY = toY; self.text = text; self.risky = risky; self.askedFor = askedFor; self.realPointer = realPointer
     }
 }
 
@@ -47,7 +49,7 @@ public struct Step: Codable, Equatable, Sendable {
     "actions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["kind","risky"],"properties":{\
     "kind":{"type":"string","enum":["click","double_click","right_click","drag","type","key","scroll","open_app","open_url","wait"]},\
     "element":{"type":"integer"},"x":{"type":"number"},"y":{"type":"number"},\
-    "to_element":{"type":"integer"},"to_x":{"type":"number"},"to_y":{"type":"number"},"text":{"type":"string"},"risky":{"type":"boolean"},"asked_for":{"type":"string","enum":["send","upload"]}}}}}}
+    "to_element":{"type":"integer"},"to_x":{"type":"number"},"to_y":{"type":"number"},"text":{"type":"string"},"risky":{"type":"boolean"},"asked_for":{"type":"string","enum":["send","upload"]},"real_pointer":{"type":"boolean"}}}}}}
     """
 }
 

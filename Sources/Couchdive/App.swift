@@ -73,8 +73,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateBar() {
         let panel = barPanel ?? makeBar()
         barPanel = panel
-        // Clicks pass through while it works, so its own pointer can never press the bar.
-        panel.ignoresMouseEvents = couch.mood == .working
+        // Clicks pass through while it borrows the pointer, so it can never press the bar itself.
+        panel.ignoresMouseEvents = couch.isBorrowing
         hideCaption?.cancel()
         if couch.mood == .idle, !couch.caption.isEmpty {
             let work = DispatchWorkItem { [couch] in couch.clearCaption() }
@@ -176,11 +176,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 @main
 enum Main {
-    @MainActor static func main() async {
-        if let command = CommandLine.arguments.dropFirst().first, command.hasPrefix("--") {
-            exit(await Checks.run(command, Array(CommandLine.arguments.dropFirst(2))))
-        }
+    @MainActor static func main() {
         let app = NSApplication.shared
+        if let command = CommandLine.arguments.dropFirst().first, command.hasPrefix("--") {
+            app.setActivationPolicy(.accessory)
+            Task { exit(await Checks.run(command, Array(CommandLine.arguments.dropFirst(2)))) }
+            return app.run()
+        }
         let delegate = AppDelegate()
         app.delegate = delegate
         app.setActivationPolicy(.accessory)

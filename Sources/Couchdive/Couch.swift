@@ -10,6 +10,10 @@ final class Couch: ObservableObject {
     @Published private(set) var caption = ""
     @Published private(set) var isAwaitingApproval = false
     @Published private(set) var isLive = false
+    /// It is using the person's own pointer for a moment.
+    @Published private(set) var isBorrowing = false
+    /// The app it works in, whatever the person switches to.
+    private var target: NSRunningApplication?
     /// Paused because this app is using the microphone.
     @Published private(set) var pausedFor: String?
     private var listensAnyway = false
@@ -36,6 +40,7 @@ final class Couch: ObservableObject {
 
     init() {
         hands.onEscape = { [weak self] in self?.stop() }
+        hands.onBorrow = { [weak self] in self?.isBorrowing = $0 }
         listener.onPartial = { [weak self] text in
             self?.heardPartly(text)
         }
@@ -242,11 +247,15 @@ final class Couch: ObservableObject {
         }
     }
 
-    func ask(_ request: String) {
+    func ask(_ request: String, in app: NSRunningApplication? = nil) {
         stop()
         hands.watchPerson()
-        task = Task { await run(request) }
+        task = Task { await run(request, in: app) }
     }
+
+    var isSilent = false
+    /// For the self-checks.
+    func finish() async { await task?.value }
 
     func clearCaption() { if mood == .idle { caption = "" } }
 
@@ -274,18 +283,21 @@ final class Couch: ObservableObject {
 
     // MARK: The loop
 
-    private func run(_ request: String) async {
+    private func run(_ request: String, in app: NSRunningApplication? = nil) async {
         runID += 1
         let id = runID
         isRunning = true
-        defer { if id == runID { isRunning = false } }
+        target = app ?? NSWorkspace.shared.frontmostApplication
+        defer { if id == runID { isRunning = false; hands.ghost.hide() } }
         log.append("Person: \(request)")
         caption = request
         do {
             for _ in 0..<40 {
                 mood = .thinking
                 heardMore = false
-                let view = try await Eyes.look()
+                if target?.isTerminated == true { target = nil }
+                let view = try await Eyes.look(at: target)
+                target = view.app
                 let step = try await Brain().next(prompt: prompt(view), jpeg: view.jpeg) { [weak self] say in
                     if !Task.isCancelled, !say.isEmpty { self?.caption = say }
                 }
@@ -331,6 +343,7 @@ final class Couch: ObservableObject {
         for action in actions {
             let label = hands.label(for: action, in: view), dropLabel = hands.dropLabel(for: action, in: view)
             var what = "\(action.kind.rawValue) \(label ?? action.text ?? "")".prefix(120)
+            if action.realPointer == true { what += " with the real pointer" }
             if action.kind == .drag {
                 func place(_ x: Double?, _ y: Double?) -> String { x.flatMap { x in y.map { " at \(Int(x)),\(Int($0))" } } ?? "" }
                 what += "\(place(action.x, action.y)) to \(dropLabel ?? "")\(place(action.toX, action.toY))"
@@ -348,7 +361,7 @@ final class Couch: ObservableObject {
                 }
             }
             do {
-                try await hands.perform(action, in: view)
+                if let opened = try await hands.perform(action, in: view) { target = opened }
                 log.append("Did: \(what)")
             } catch let error as CouchError {
                 log.append("Failed: \(what). \(error.localizedDescription)")
@@ -411,7 +424,7 @@ final class Couch: ObservableObject {
     private func tell(_ text: String) {
         guard !text.isEmpty else { return }
         caption = text
-        speaker.say(text)
+        if !isSilent { speaker.say(text) }
     }
 
     private func settle(_ text: String) {
