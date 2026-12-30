@@ -46,7 +46,7 @@ It isn't made for getting past bot checks, and it hands CAPTCHAs over to you.
 
 ## You stay in charge
 
-- It asks before it sends, pays, deletes or posts. Say yes or no, or click. Silence means no. In Settings you can let it send messages and upload files without asking when you told it to; everything else still asks.
+- What you ask for, it does, including sending and deleting. It asks first when something risky wasn't your idea, and double-checks payments, ads and GitHub pull requests even when it was. Say yes or no, or click. Silence means no. In Settings you can make it ask every time.
 - It has its own orange pointer and works in its own app, so you can keep using your Mac. A few things still need your pointer: it waits until you're not using it, borrows it for a moment and puts it back.
 - Esc or saying "stop" stops what it's doing. Talk over it and it goes quiet.
 - It pauses while another app uses the microphone, so nobody on a call can give it orders (macOS 14.2 or later). Click "Listen anyway" on the bar if you want it on during a call.
