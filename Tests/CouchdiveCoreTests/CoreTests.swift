@@ -212,3 +212,22 @@ func imagesFitTheModelLimit(size: CGSize) {
         }
     }
 }
+
+@Suite struct OwnVoice {
+    let question = "Should I click Send in Mail?"
+
+    @Test func ignoresItself() {
+        #expect(Echo.personWords(in: "should I click send in mail", whileSaying: question) == "")
+        #expect(Echo.personWords(in: "Should I quick send", whileSaying: question) == "")
+    }
+
+    @Test func hearsThePersonOverIt() {
+        #expect(Echo.personWords(in: "should I click no wait", whileSaying: question) == "no wait")
+        #expect(Echo.personWords(in: "Should I stop", whileSaying: question) == "stop")
+        #expect(Echo.personWords(in: "should I change the title first", whileSaying: question) == "change the title first")
+    }
+
+    @Test func keepsEverythingWhenItIsQuiet() {
+        #expect(Echo.personWords(in: "Send it.", whileSaying: "") == "Send it.")
+    }
+}

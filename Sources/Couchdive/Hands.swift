@@ -177,8 +177,8 @@ final class Hands {
         event?.post(tap: .cghidEventTap)
     }
 
-    private func waitForQuietHands() async throws {
-        while Date().timeIntervalSince(lastPersonInput) < 0.8 { try await Task.sleep(for: .milliseconds(100)) }
+    func waitForQuietHands() async throws {
+        while Date().timeIntervalSince(lastPersonInput) < 1.5 { try await Task.sleep(for: .milliseconds(100)) }
     }
 
     private func checkPerson(since started: Date) throws {

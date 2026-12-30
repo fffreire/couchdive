@@ -12,8 +12,10 @@ enum Checks {
             case ("--check-eyes", _): try await checkEyes()
             case ("--plot-motion", let path?): try plotMotion(to: path)
             case ("--render-ui", let path?): try renderUI(to: path)
+            case ("--check-hearing", _?):
+                for file in arguments { print(try await Listener().transcribe(file: URL(fileURLWithPath: file))) }
             default:
-                print("Usage: Couchdive [--check-brain | --check-eyes | --plot-motion file.svg | --render-ui name]")
+                print("Usage: Couchdive [--check-hearing file.wav… | --check-brain | --check-eyes | --plot-motion file.svg | --render-ui name]")
                 return 2
             }
             return 0
