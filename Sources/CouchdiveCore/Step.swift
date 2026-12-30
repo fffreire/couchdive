@@ -5,15 +5,20 @@ public struct Action: Codable, Equatable, Sendable {
         case click, doubleClick = "double_click", rightClick = "right_click"
         case type, key, scroll, openApp = "open_app", openURL = "open_url", wait
     }
+    public enum Request: String, Codable, Sendable { case send, upload }
     public var kind: Kind
     public var element: Int?
     public var x: Double?
     public var y: Double?
     public var text: String?
     public var risky: Bool
+    /// The person's own words asked for exactly this message or upload.
+    public var askedFor: Request?
 
-    public init(kind: Kind, element: Int? = nil, x: Double? = nil, y: Double? = nil, text: String? = nil, risky: Bool = false) {
-        self.kind = kind; self.element = element; self.x = x; self.y = y; self.text = text; self.risky = risky
+    enum CodingKeys: String, CodingKey { case kind, element, x, y, text, risky, askedFor = "asked_for" }
+
+    public init(kind: Kind, element: Int? = nil, x: Double? = nil, y: Double? = nil, text: String? = nil, risky: Bool = false, askedFor: Request? = nil) {
+        self.kind = kind; self.element = element; self.x = x; self.y = y; self.text = text; self.risky = risky; self.askedFor = askedFor
     }
 }
 
@@ -35,7 +40,7 @@ public struct Step: Codable, Equatable, Sendable {
     "status":{"type":"string","enum":["working","ask","done"]},\
     "actions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["kind","risky"],"properties":{\
     "kind":{"type":"string","enum":["click","double_click","right_click","type","key","scroll","open_app","open_url","wait"]},\
-    "element":{"type":"integer"},"x":{"type":"number"},"y":{"type":"number"},"text":{"type":"string"},"risky":{"type":"boolean"}}}}}}
+    "element":{"type":"integer"},"x":{"type":"number"},"y":{"type":"number"},"text":{"type":"string"},"risky":{"type":"boolean"},"asked_for":{"type":"string","enum":["send","upload"]}}}}}}
     """
 }
 

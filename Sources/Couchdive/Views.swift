@@ -185,6 +185,7 @@ struct SettingsView: View {
     @AppStorage("voiceID") private var voiceID = ""
     @AppStorage("speechRate") private var speechRate = 1.05
     @AppStorage("listeningLocale") private var listeningLocale = ""
+    @AppStorage("sendsWhenAsked") private var sendsWhenAsked = false
     @State private var key = ""
     @State private var keyMessage = Keychain.read() == nil ? "" : "A key is saved in your Keychain."
     @State private var permissions = Permissions()
@@ -232,6 +233,11 @@ struct SettingsView: View {
                     Button("Hear it", action: onTestVoice)
                     Text("Nicer voices: System Settings, Accessibility, Spoken Content, System voice, Manage Voices.").font(.caption).foregroundStyle(.secondary)
                 }
+            }
+            Section("Before it acts") {
+                Toggle("Send and upload without checking when I ask for it", isOn: $sendsWhenAsked)
+                Text("It still checks before paying, deleting, installing, running commands and other risky steps.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section {
                 Text("It listens while the bar shows a waveform. Click the waveform, tap ⌃⌥Space or say \"stop listening\" to turn it off. It speaks only when it needs you or has your answer, and goes quiet if you talk. Using the mouse makes it wait for you. Esc stops it.")

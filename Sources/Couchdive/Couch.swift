@@ -331,7 +331,7 @@ final class Couch: ObservableObject {
         for action in actions {
             let label = hands.label(for: action, in: view)
             let what = "\(action.kind.rawValue) \(label ?? action.text ?? "")".prefix(120)
-            if Safety.needsApproval(action, elementLabel: label, appBundleID: view.bundleID) {
+            if Safety.needsApproval(action, elementLabel: label, appBundleID: view.bundleID, sendsWhenAsked: Settings.sendsWhenAsked) {
                 guard await isApproved(action, label: label, app: view.appName) else {
                     try Task.checkCancellation()
                     log.append("The person said no to: \(what). Do not try it again unless they ask.")
