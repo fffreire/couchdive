@@ -329,16 +329,20 @@ final class Couch: ObservableObject {
 
     private func act(_ actions: [Action], in view: Observation) async throws {
         for action in actions {
-            let label = hands.label(for: action, in: view)
-            let what = "\(action.kind.rawValue) \(label ?? action.text ?? "")".prefix(120)
-            if Safety.needsApproval(action, elementLabel: label, appBundleID: view.bundleID, sendsWhenAsked: Settings.sendsWhenAsked) {
-                guard await isApproved(action, label: label, app: view.appName) else {
+            let label = hands.label(for: action, in: view), dropLabel = hands.dropLabel(for: action, in: view)
+            var what = "\(action.kind.rawValue) \(label ?? action.text ?? "")".prefix(120)
+            if action.kind == .drag {
+                func place(_ x: Double?, _ y: Double?) -> String { x.flatMap { x in y.map { " at \(Int(x)),\(Int($0))" } } ?? "" }
+                what += "\(place(action.x, action.y)) to \(dropLabel ?? "")\(place(action.toX, action.toY))"
+            }
+            if Safety.needsApproval(action, elementLabel: label, dropLabel: dropLabel, appBundleID: view.bundleID, sendsWhenAsked: Settings.sendsWhenAsked) {
+                guard await isApproved(action, label: label, dropLabel: dropLabel, app: view.appName) else {
                     try Task.checkCancellation()
                     log.append("The person said no to: \(what). Do not try it again unless they ask.")
                     return
                 }
                 mood = .working
-                guard hands.label(for: action, in: view) == label else {
+                guard hands.label(for: action, in: view) == label, hands.dropLabel(for: action, in: view) == dropLabel else {
                     log.append("Failed: \(what). The screen changed while waiting for permission.")
                     return
                 }
@@ -357,12 +361,12 @@ final class Couch: ObservableObject {
     }
 
     /// Asks out loud, then takes a spoken yes or a click on Allow. Silence means no.
-    private func isApproved(_ action: Action, label: String?, app: String) async -> Bool {
+    private func isApproved(_ action: Action, label: String?, dropLabel: String?, app: String) async -> Bool {
         await speaker.finish()
         guard !Task.isCancelled else { return false }
         mood = .asking
         isAwaitingApproval = true
-        tell(Self.question(action, label: label, app: app))
+        tell(Self.question(action, label: label, dropLabel: dropLabel, app: app))
         return await withCheckedContinuation { decision in
             approval = decision
             approvalListening = Task {
@@ -386,9 +390,12 @@ final class Couch: ObservableObject {
         }
     }
 
-    private static func question(_ action: Action, label: String?, app: String) -> String {
+    private static func question(_ action: Action, label: String?, dropLabel: String?, app: String) -> String {
         switch action.kind {
         case .click, .doubleClick, .rightClick: return "Should I click \(label.flatMap { $0.isEmpty ? nil : $0 } ?? "this") in \(app)?"
+        case .drag:
+            let item = label.flatMap { $0.isEmpty ? nil : $0 } ?? "this"
+            return "Should I drag \(item)\(dropLabel.flatMap { $0.isEmpty || $0 == label ? nil : " to \($0)" } ?? "") in \(app)?"
         case .type: return "Should I type \((action.text ?? "").prefix(120)) in \(app)?"
         case .key: return "Should I press \((action.text ?? "").replacingOccurrences(of: "+", with: " ")) in \(app)?"
         case .openApp, .openURL: return "Should I open \(action.text ?? "that")?"

@@ -5,7 +5,7 @@ public enum Answer: Equatable, Sendable { case yes, no, unclear }
 /// Rules that hold no matter what the model says.
 public enum Safety {
     static let riskyWords: Set<String> = [
-        "send", "pay", "buy", "purchase", "order", "checkout", "delete", "remove", "erase", "trash", "publish", "post",
+        "send", "pay", "buy", "bin", "lixo", "papelera", "purchase", "order", "checkout", "delete", "remove", "erase", "trash", "publish", "post",
         "submit", "transfer", "confirm", "unsubscribe", "uninstall", "reset", "share", "merge", "deploy", "sign",
         "enviar", "pagar", "comprar", "apagar", "excluir", "deletar", "eliminar", "publicar", "confirmar", "borrar",
     ]
@@ -17,8 +17,8 @@ public enum Safety {
         .union(["money", "payment", "cash", "funds", "install", "run", "dinheiro", "pagamento", "dinero", "pago", "instalar"])
 
     /// Whether to ask first, once the person has chosen to skip the question for messages and uploads they asked for.
-    public static func needsApproval(_ action: Action, elementLabel: String?, appBundleID: String?, sendsWhenAsked: Bool) -> Bool {
-        guard needsApproval(action, elementLabel: elementLabel, appBundleID: appBundleID) else { return false }
+    public static func needsApproval(_ action: Action, elementLabel: String?, dropLabel: String? = nil, appBundleID: String?, sendsWhenAsked: Bool) -> Bool {
+        guard needsApproval(action, elementLabel: elementLabel, dropLabel: dropLabel, appBundleID: appBundleID) else { return false }
         guard sendsWhenAsked, action.askedFor != nil, !matches(appBundleID, terminals) else { return true }
         switch action.kind {
         case .click, .doubleClick:
@@ -29,12 +29,14 @@ public enum Safety {
             return KeyCombo(action.text ?? "")?.key != "return"
         case .type:
             return false
+        case .drag:
+            return action.askedFor != .upload || isRiskyDrop(dropLabel)
         case .rightClick, .scroll, .openApp, .openURL, .wait:
             return true
         }
     }
 
-    public static func needsApproval(_ action: Action, elementLabel: String?, appBundleID: String?) -> Bool {
+    public static func needsApproval(_ action: Action, elementLabel: String?, dropLabel: String? = nil, appBundleID: String?) -> Bool {
         if action.risky { return true }
         switch action.kind {
         case .click, .doubleClick:
@@ -48,6 +50,8 @@ public enum Safety {
             return combo.modifiers.contains(.command) || isReturnRisky(appBundleID)
         case .type:
             return (action.text ?? "").contains { $0.isNewline } && isReturnRisky(appBundleID)
+        case .drag:
+            return isRiskyDrop(dropLabel)
         case .rightClick, .scroll, .openApp, .openURL, .wait:
             return false
         }
@@ -81,6 +85,12 @@ public enum Safety {
 
     /// One stray word, such as a cough heard as "the", isn't worth waking up for.
     public static func isWorthAnswering(_ spoken: String) -> Bool { words(spoken).count > 1 }
+
+    /// Such as the Trash.
+    private static func isRiskyDrop(_ label: String?) -> Bool {
+        let label = words(label ?? "")
+        return label.count <= 6 && label.contains(where: riskyWords.contains)
+    }
 
     private static func isReturnRisky(_ bundleID: String?) -> Bool {
         matches(bundleID, chats + terminals)
