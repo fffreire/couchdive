@@ -34,7 +34,10 @@ enum Settings {
         get { defaults.data(forKey: "shortcut").flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) } ?? .standard }
         set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "shortcut") }
     }
-    static var trustsRequests: Bool { defaults.object(forKey: "trustsRequests") as? Bool ?? true }
+    static var protection: Protection {
+        // Before there were levels, this was a switch.
+        defaults.string(forKey: "protection").flatMap(Protection.init) ?? (defaults.object(forKey: "trustsRequests") as? Bool == false ? .high : .medium)
+    }
     static var listeningLocale: Locale {
         let id = defaults.string(forKey: "listeningLocale") ?? ""
         return id.isEmpty ? Locale(identifier: Locale.preferredLanguages.first ?? "en-US") : Locale(identifier: id)

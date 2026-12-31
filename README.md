@@ -46,7 +46,10 @@ It isn't made for getting past bot checks, and it hands CAPTCHAs over to you.
 
 ## You stay in charge
 
-- What you ask for, it does, including sending and deleting. It asks first when something risky wasn't your idea, and double-checks payments, ads and GitHub pull requests even when it was. Say yes or no, or click. Silence means no. In Settings you can make it ask every time.
+- You choose how often it asks before doing something, in Settings. Say yes or no, or click. Silence means no.
+  - **Low**: never. Not even for payments, so only pick this if you're watching.
+  - **Medium** (the default): it does what you ask, including sending and deleting. It asks first for payments, ads and GitHub pull requests, and when something risky wasn't your idea.
+  - **High**: once, right before the step that counts, such as Send. Opening the chat and typing need no yes.
 - It has its own orange pointer and works in its own app, so you can keep using your Mac. A few things still need your pointer: it waits until you're not using it, borrows it for a moment and puts it back.
 - Esc or saying "stop" stops what it's doing. Talk over it and it goes quiet.
 - It pauses while another app uses the microphone, so nobody on a call can give it orders (macOS 14.2 or later). Click "Listen anyway" on the bar if you want it on during a call.
