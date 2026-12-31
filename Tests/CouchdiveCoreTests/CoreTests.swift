@@ -234,9 +234,9 @@ func imagesFitTheModelLimit(size: CGSize) {
 
 @Suite struct DoingWhatWasAsked {
     private func asks(_ kind: Action.Kind, _ label: String? = nil, text: String? = nil, app: String? = nil, window: String = "",
-                      askedFor: Bool? = true, doubleCheck: Bool? = nil, isOn: Bool = true) -> Bool {
+                      askedFor: Bool? = true, doubleCheck: Bool? = nil, protection: Protection = .medium) -> Bool {
         Safety.needsApproval(Action(kind: kind, text: text, risky: true, askedFor: askedFor, doubleCheck: doubleCheck), elementLabel: label,
-                             appBundleID: app, windowTitle: window, trustsRequests: isOn)
+                             appBundleID: app, windowTitle: window, protection: protection)
     }
 
     @Test(arguments: ["Send", "Upload", "Delete", "Move to Trash", "Install", "Post", ""])
@@ -251,7 +251,7 @@ func imagesFitTheModelLimit(size: CGSize) {
     @Test func asksWhenItWasNotAskedForOrIsOff() {
         #expect(asks(.click, "Send", askedFor: nil))
         #expect(asks(.click, "Delete", askedFor: false))
-        #expect(asks(.click, "Delete", isOn: false))
+        #expect(asks(.click, "Delete", protection: .high))
         #expect(asks(.key, text: "return", app: "com.apple.Terminal", askedFor: nil))
     }
 
@@ -263,6 +263,29 @@ func imagesFitTheModelLimit(size: CGSize) {
         #expect(asks(.click, "Delete", window: "Ads Manager - Manage ads"))
         #expect(asks(.click, "Delete", doubleCheck: true))
         #expect(!asks(.click, "Delete", window: "Inbox"))
+    }
+
+    @Test func lowNeverAsks() {
+        #expect(!asks(.click, "Pay now", askedFor: nil, doubleCheck: true, protection: .low))
+        #expect(!asks(.key, text: "return", app: "com.apple.Terminal", askedFor: nil, protection: .low))
+    }
+
+    @Test func highAsksOnlyAtTheStepThatCounts() {
+        func asks(_ kind: Action.Kind, _ label: String? = nil, text: String? = nil, risky: Bool = false, askedFor: Bool? = true) -> Bool {
+            Safety.needsApproval(Action(kind: kind, text: text, risky: risky, askedFor: askedFor), elementLabel: label,
+                                 appBundleID: "net.whatsapp.WhatsApp", windowTitle: "Ana", protection: .high)
+        }
+        // "Send Ana a message on WhatsApp": open the chat, type, then send.
+        #expect(!asks(.openApp, text: "WhatsApp"))
+        #expect(!asks(.click, "Ana"))
+        #expect(!asks(.type, text: "See you at eight"))
+        #expect(asks(.key, text: "return"))
+        #expect(asks(.click, "Send"))
+        #expect(asks(.type, text: "See you at eight\n"))
+        // A menu, then the thing itself.
+        #expect(!asks(.click, "Share"))
+        #expect(asks(.click, "Share", risky: true))
+        #expect(asks(.click, "Share", askedFor: nil))
     }
 }
 
@@ -280,7 +303,7 @@ func imagesFitTheModelLimit(size: CGSize) {
         #expect(Safety.needsApproval(Action(kind: .drag, risky: true), elementLabel: nil, appBundleID: nil))
         func asks(_ askedFor: Bool?) -> Bool {
             Safety.needsApproval(Action(kind: .drag, risky: true, askedFor: askedFor), elementLabel: "photo.png", dropLabel: "Trash", appBundleID: nil,
-                                 windowTitle: "", trustsRequests: true)
+                                 windowTitle: "", protection: .medium)
         }
         #expect(asks(nil) && !asks(true))
     }

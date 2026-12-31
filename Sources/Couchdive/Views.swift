@@ -181,12 +181,13 @@ struct AskView: View {
 
 struct SettingsView: View {
     @ObservedObject var keys: ShortcutKeys
+    var height: CGFloat = 660
     @AppStorage("brain") private var brain = Settings.BrainKind.claudeCode
     @AppStorage("model") private var model = Settings.models[0].0
     @AppStorage("voiceID") private var voiceID = ""
     @AppStorage("speechRate") private var speechRate = 1.05
     @AppStorage("listeningLocale") private var listeningLocale = ""
-    @AppStorage("trustsRequests") private var trustsRequests = true
+    @AppStorage("protection") private var protection = Settings.protection
     @State private var key = ""
     @State private var keyMessage = Keychain.read() == nil ? "" : "A key is saved in your Keychain."
     @State private var permissions = Permissions()
@@ -248,17 +249,29 @@ struct SettingsView: View {
                 }
             }
             Section("Before it acts") {
-                Toggle("Do what I ask without checking", isOn: $trustsRequests)
-                Text("That includes sending and deleting. It still double-checks payments, ads, GitHub pull requests, and anything risky you didn't ask for.")
+                Picker("Protection", selection: $protection) {
+                    Text("Low").tag(Protection.low)
+                    Text("Medium").tag(Protection.medium)
+                    Text("High").tag(Protection.high)
+                }.pickerStyle(.segmented)
+                Text(protectionMeaning)
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
                 Text("It listens while the bar shows a waveform. Click the waveform, tap \(keys.shortcut.label) or say \"stop listening\" to turn it off. It speaks only when it needs you or has your answer, and goes quiet if you talk. It has its own orange pointer, so you can keep using yours. Now and then it borrows yours for a moment, and waits if you're busy. Esc stops it.")
             }
         }
-        .formStyle(.grouped).frame(width: 500, height: 660)
+        .formStyle(.grouped).frame(width: 500, height: height)
         .onReceive(refresh) { _ in permissions = Permissions() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in keys.cancelRecording() }
+    }
+
+    private var protectionMeaning: String {
+        switch protection {
+        case .low: "Never asks for a yes, not even to pay, merge or delete. If it gets something wrong, nothing stops it except you."
+        case .medium: "Does what you ask, including sending and deleting. Asks first for payments, ads, GitHub pull requests, and anything risky you didn't ask for."
+        case .high: "Asks once before the step that counts, such as sending, deleting or paying. Opening things and typing need no yes."
+        }
     }
 
     private func permission(_ name: String, _ why: String, _ isOn: Bool, request: @escaping () -> Void) -> some View {

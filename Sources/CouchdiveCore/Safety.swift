@@ -2,6 +2,16 @@ import Foundation
 
 public enum Answer: Equatable, Sendable { case yes, no, unclear }
 
+/// How often it asks before doing something that can't easily be taken back.
+public enum Protection: String, CaseIterable, Sendable {
+    /// Never.
+    case low
+    /// Only when a lot depends on it, or when it wasn't the person's idea.
+    case medium
+    /// Every time, but only at the step that makes it happen.
+    case high
+}
+
 /// Rules that hold no matter what the model says.
 public enum Safety {
     static let riskyWords: Set<String> = [
@@ -16,14 +26,22 @@ public enum Safety {
     static let bigWords: Set<String> = ["pay", "buy", "purchase", "order", "checkout", "transfer", "money", "payment", "cash", "funds", "subscribe",
                                         "publish", "merge", "deploy", "ad", "ads", "campaign",
                                         "pagar", "comprar", "dinheiro", "pagamento", "dinero", "pago", "publicar", "campanha", "anúncio"]
+    /// Buttons that do it rather than lead there.
+    static let finalWords: Set<String> = ["send", "submit", "confirm", "post", "enviar", "confirmar"]
     static let bigPlaces = ["pull request", "ads manager", "gerenciador de anúncios"]
 
-    /// Whether to ask first. What the person asked for just happens, unless a lot depends on it.
+    /// Whether to ask first.
     public static func needsApproval(_ action: Action, elementLabel: String?, dropLabel: String? = nil, appBundleID: String?,
-                                     windowTitle: String, trustsRequests: Bool) -> Bool {
+                                     windowTitle: String, protection: Protection) -> Bool {
+        if protection == .low { return false }
         if action.doubleCheck == true { return true }
         guard needsApproval(action, elementLabel: elementLabel, dropLabel: dropLabel, appBundleID: appBundleID) else { return false }
-        guard trustsRequests, action.askedFor == true else { return true }
+        guard action.askedFor == true else { return true }
+        if protection == .high {
+            // A button that only leads there, such as Share opening a menu. The step that shares is still asked about.
+            let isClick = action.kind == .click || action.kind == .doubleClick
+            return action.risky || !isClick || isBig(elementLabel) || words(elementLabel ?? "").contains(where: finalWords.contains)
+        }
         let title = windowTitle.lowercased()
         return isBig(elementLabel) || isBig(dropLabel) || bigPlaces.contains(where: title.contains)
     }
