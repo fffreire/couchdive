@@ -285,3 +285,75 @@ func imagesFitTheModelLimit(size: CGSize) {
         #expect(asks(nil) && !asks(true))
     }
 }
+
+@Suite struct Shortcuts {
+    /// #expect can't call mutating functions.
+    final class Keys {
+        private var detector: ChordDetector
+        init(_ keys: Set<UInt16>) { detector = ChordDetector(keys: keys) }
+        func handle(key: UInt16, isDown: Bool, isRepeat: Bool = false, hasModifiers: Bool = false, at time: Double) -> ChordDetector.Verdict {
+            detector.handle(key: key, isDown: isDown, isRepeat: isRepeat, hasModifiers: hasModifiers, at: time)
+        }
+        func giveUp(at time: Double) -> Bool { detector.giveUp(at: time) }
+        func reset() -> Bool { detector.reset() }
+    }
+
+    let space: UInt16 = 49, c: UInt16 = 8, i: UInt16 = 34
+
+    @Test func saysWhatCanBeAShortcut() {
+        let a = Shortcut.Key(code: 0, name: "A"), f5 = Shortcut.Key(code: 96, name: "F5")
+        #expect(Shortcut.standard.problem == nil && Shortcut.standard.label == "Space + C")
+        #expect(Shortcut(keys: [a], modifiers: [.option, .control]).label == "⌃⌥A")
+        #expect(Shortcut(keys: [a], modifiers: [.option]).problem == nil)
+        #expect(Shortcut(keys: [f5]).problem == nil)
+        #expect(Shortcut(keys: [a]).problem != nil)
+        #expect(Shortcut(keys: [a], modifiers: [.shift]).problem != nil)
+        #expect(Shortcut(keys: [a], modifiers: [.command]).problem != nil)
+        #expect(Shortcut(keys: [a, a]).problem != nil)
+        #expect(Shortcut(keys: []).problem != nil)
+    }
+
+    @Test func survivesSaving() throws {
+        let shortcut = Shortcut(keys: [.init(code: 0, name: "A")], modifiers: [.option, .command])
+        #expect(try JSONDecoder().decode(Shortcut.self, from: JSONEncoder().encode(shortcut)) == shortcut)
+    }
+
+    @Test func bothKeysTogetherPressOnce() {
+        let keys = Keys([space, c])
+        #expect(keys.handle(key: c, isDown: true, at: 10) == .hold)
+        #expect(keys.handle(key: space, isDown: true, at: 10.03) == .press)
+        #expect(keys.handle(key: space, isDown: true, isRepeat: true, at: 10.5) == .swallow)
+        #expect(keys.handle(key: c, isDown: false, at: 11) == .release)
+        #expect(keys.handle(key: space, isDown: false, at: 11.02) == .swallow)
+        // Again straight away, to turn it back off.
+        #expect(keys.handle(key: space, isDown: true, at: 11.1) == .hold)
+        #expect(keys.handle(key: c, isDown: true, at: 11.12) == .press)
+    }
+
+    @Test func typingIsLeftAlone() {
+        let keys = Keys([space, c])
+        // "i c" typed so fast that the keys overlap.
+        #expect(keys.handle(key: i, isDown: true, at: 10) == .pass)
+        #expect(keys.handle(key: space, isDown: true, at: 10.1) == .pass)
+        #expect(keys.handle(key: c, isDown: true, at: 10.15) == .pass)
+        // After a pause, with C too late.
+        #expect(keys.handle(key: space, isDown: true, at: 20) == .hold)
+        #expect(keys.handle(key: c, isDown: true, at: 20.1) == .passBoth)
+        // Copying.
+        #expect(keys.handle(key: c, isDown: true, hasModifiers: true, at: 30) == .pass)
+        // Alone.
+        #expect(keys.handle(key: space, isDown: true, at: 40) == .hold)
+        #expect(keys.giveUp(at: 40.08))
+        #expect(keys.handle(key: space, isDown: false, at: 40.2) == .pass)
+        #expect(!keys.giveUp(at: 41))
+    }
+
+    @Test func aLostReleaseDoesNotEatKeys() {
+        let keys = Keys([space, c])
+        _ = keys.handle(key: space, isDown: true, at: 10)
+        #expect(keys.handle(key: c, isDown: true, at: 10.02) == .press)
+        #expect(keys.handle(key: space, isDown: true, at: 20) == .hold)
+        #expect(keys.giveUp(at: 20.08))
+        #expect(!keys.reset())
+    }
+}

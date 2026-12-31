@@ -12,6 +12,7 @@ enum Checks {
             case ("--check-eyes", _): try await checkEyes(at: arguments.first, saveTo: arguments.dropFirst().first)
             case ("--check-drag", _): try await checkDrag()
             case ("--check-ghost", _): try await checkGhost()
+            case ("--check-shortcut", _): try await checkShortcut()
             case ("--ghost-target", _): try await ghostTarget()
             case ("--try", let bundleID?): try await tryRequest(arguments.dropFirst().joined(separator: " "), in: bundleID)
             case ("--plot-motion", let path?): try plotMotion(to: path)
@@ -19,7 +20,7 @@ enum Checks {
             case ("--check-hearing", _?):
                 for file in arguments { print(try await Listener().transcribe(file: URL(fileURLWithPath: file))) }
             default:
-                print("Usage: Couchdive [--check-hearing file.wav… | --check-brain | --check-drag | --check-ghost | --try bundle.id request | --check-eyes | --plot-motion file.svg | --render-ui name]")
+                print("Usage: Couchdive [--check-hearing file.wav… | --check-brain | --check-drag | --check-ghost | --check-shortcut | --try bundle.id request | --check-eyes | --plot-motion file.svg | --render-ui name]")
                 return 2
             }
             return 0
@@ -178,8 +179,83 @@ enum Checks {
         try svg.write(toFile: path, atomically: true, encoding: .utf8)
     }
 
+    /// Presses pretend keys that only this check listens to. A second tap catches whatever gets through, so nothing is typed.
+    private static func checkShortcut() async throws {
+        final class Caught { var keys: [Int64] = [] }
+        let tag: Int64 = 0x5C5C, space: CGKeyCode = 49, c: CGKeyCode = 8
+        let caught = Caught()
+        let types = CGEventMask(1 << CGEventType.keyDown.rawValue | 1 << CGEventType.keyUp.rawValue)
+        guard let net = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .defaultTap, eventsOfInterest: types, callback: { _, type, event, context in
+            guard event.getIntegerValueField(.eventSourceUserData) & 0xFFFF == 0x5C5C, let context else { return Unmanaged.passUnretained(event) }
+            if type == .keyDown { Unmanaged<Caught>.fromOpaque(context).takeUnretainedValue().keys.append(event.getIntegerValueField(.keyboardEventKeycode)) }
+            return nil
+        }, userInfo: Unmanaged.passUnretained(caught).toOpaque()) else { throw CouchError("Turn on Accessibility for the app that runs this check.") }
+        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, net, 0), .commonModes)
+        defer { CFMachPortInvalidate(net) }
+        var presses = 0, releases = 0
+        guard let tap = ChordTap(keys: [space, c], tag: tag, onPress: { presses += 1 }, onRelease: { releases += 1 }) else { throw CouchError("The keys can't be watched.") }
+        defer { tap.stop() }
+
+        func send(_ key: CGKeyCode, _ isDown: Bool, wait: Int) async throws {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: isDown)
+            event?.flags = []
+            event?.setIntegerValueField(.eventSourceUserData, value: tag)
+            event?.post(tap: .cgSessionEventTap)
+            try await Task.sleep(for: .milliseconds(wait))
+        }
+        func expect(_ name: String, typed: [Int64], pressed: Int) throws {
+            print("\(name): typed \(caught.keys), shortcut \(presses) down \(releases) up")
+            guard caught.keys == typed, presses == pressed, releases == pressed else { throw CouchError("\(name) went wrong.") }
+            (caught.keys, presses, releases) = ([], 0, 0)
+        }
+        for (first, second) in [(space, c), (c, space)] {
+            try await send(first, true, wait: 15); try await send(second, true, wait: 120)
+            try await send(first, false, wait: 10); try await send(second, false, wait: 400)
+            try expect("Together", typed: [], pressed: 1)
+        }
+        try await send(space, true, wait: 200); try await send(space, false, wait: 400)
+        try expect("Space alone", typed: [49], pressed: 0)
+        try await send(space, true, wait: 30); try await send(space, false, wait: 20); try await send(c, true, wait: 60); try await send(c, false, wait: 400)
+        try expect("Space, then C", typed: [49, 8], pressed: 0)
+        try await send(34, true, wait: 60); try await send(34, false, wait: 20)
+        try await send(space, true, wait: 40); try await send(c, true, wait: 20); try await send(space, false, wait: 30); try await send(c, false, wait: 400)
+        try expect("Fast typing", typed: [34, 49, 8], pressed: 0)
+        try await checkRecording()
+        print("OK")
+    }
+
+    /// Picks shortcuts the way Settings does, with keys sent only to this process. Puts the saved one back.
+    private static func checkRecording() async throws {
+        let saved = UserDefaults.standard.data(forKey: "shortcut")
+        defer { UserDefaults.standard.set(saved, forKey: "shortcut") }
+        func record(_ keys: [(UInt16, String)], _ flags: NSEvent.ModifierFlags = []) async throws -> ShortcutKeys {
+            let recorder = ShortcutKeys()
+            recorder.record()
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                for (code, characters) in keys {
+                    guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0,
+                                                       context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else { continue }
+                    NSApp.postEvent(event, atStart: false)
+                }
+            }
+            try await Task.sleep(for: .milliseconds(300))
+            print("Picked \(recorder.shortcut.label)", recorder.problem ?? "")
+            recorder.stop()
+            guard !recorder.isRecording else { throw CouchError("It's still waiting for keys.") }
+            return recorder
+        }
+        let pair = try await record([(38, "j"), (40, "k")])
+        guard pair.shortcut.keys.map(\.code) == [38, 40], Settings.shortcut == pair.shortcut else { throw CouchError("Two keys weren't picked.") }
+        let combo = try await record([(49, " ")], [.control, .option])
+        guard combo.shortcut.label == "⌃⌥Space", Settings.shortcut == combo.shortcut else { throw CouchError("⌃⌥Space wasn't picked.") }
+        let single = try await record([(38, "j")])
+        guard single.problem != nil, Settings.shortcut == combo.shortcut else { throw CouchError("One plain key should be turned down.") }
+        let escape = try await record([(53, "\u{1b}")])
+        guard escape.problem == nil, Settings.shortcut == combo.shortcut else { throw CouchError("Esc should cancel.") }
+    }
+
     private static func renderUI(to path: String) throws {
-        try render(SettingsView {}.frame(height: 700), to: path + "-settings.png")
+        try render(SettingsView(keys: ShortcutKeys()) {}.frame(height: 700), to: path + "-settings.png")
         for edge in [nil, ScreenEdge.left, .right] {
             let side = BarSide(preview: edge)
             let couch = Couch(previewCaption: edge == .right ? "The total is 43.20" : "")

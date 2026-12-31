@@ -1,3 +1,4 @@
+import CouchdiveCore
 import Foundation
 import os
 import Security
@@ -28,6 +29,10 @@ enum Settings {
     static var keepsListening: Bool {
         get { defaults.object(forKey: "keepsListening") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "keepsListening") }
+    }
+    static var shortcut: Shortcut {
+        get { defaults.data(forKey: "shortcut").flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) } ?? .standard }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "shortcut") }
     }
     static var trustsRequests: Bool { defaults.object(forKey: "trustsRequests") as? Bool ?? true }
     static var listeningLocale: Locale {

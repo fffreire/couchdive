@@ -106,7 +106,7 @@ public enum Safety {
 }
 
 public struct KeyCombo: Equatable, Sendable {
-    public enum Modifier: String, Sendable { case command, shift, option, control }
+    public enum Modifier: String, Codable, Sendable { case command, shift, option, control }
     public let key: String
     public let modifiers: Set<Modifier>
 
