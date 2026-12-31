@@ -4,7 +4,7 @@
 
 <p align="center">Skydivers jump out of planes. You stay on the couch and talk to your Mac.</p>
 
-Say what you want, and Couchdive does it with your mouse and keyboard. It talks back when it matters: what it found, what it needs to know, and whether it's allowed to press Send.
+Say what you want, and Couchdive does it with your mouse and keyboard. It talks back only when it matters: the answer you asked for, something it needs from you, or a problem.
 
 It's a small native Swift app, inspired by OpenAI's Skydive and the many open source versions of it. It isn't affiliated with OpenAI or Anthropic.
 
@@ -30,7 +30,7 @@ It thinks with Claude: either your [Claude Code](https://claude.com/claude-code)
 
 ## It speaks
 
-Most of these agents answer on screen. Couchdive answers out loud, in the language you used, and listens for your reply when it asks something. Press Esc to cut it off.
+Most of these agents answer on screen. Couchdive answers out loud, in the language you used, and listens for your reply when it asks something. Everything else, such as "Opening Mail" or "Sent", is only shown on the bar. Talk over it or press Esc to cut it off.
 
 The voices that come with macOS are basic. Better free ones are in System Settings → Accessibility → Spoken Content → System voice → Manage Voices, and Couchdive picks the best one you have.
 

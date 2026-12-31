@@ -33,7 +33,11 @@ public struct Action: Codable, Equatable, Sendable {
 
 /// One turn of the model: what to say out loud, then what to do.
 public struct Step: Codable, Equatable, Sendable {
-    public enum Status: String, Codable, CaseIterable, Sendable { case working, ask, done }
+    public enum Status: String, Codable, CaseIterable, Sendable {
+        case working, ask, answer, problem, done, stopListening = "stop_listening"
+        /// Everything else is only shown on screen.
+        public var isSpoken: Bool { self == .ask || self == .answer || self == .problem }
+    }
     public var say: String
     public var status: Status
     public var actions: [Action]
@@ -46,7 +50,7 @@ public struct Step: Codable, Equatable, Sendable {
     public static let schema = """
     {"type":"object","additionalProperties":false,"required":["say","status","actions"],"properties":{\
     "say":{"type":"string"},\
-    "status":{"type":"string","enum":["working","ask","done"]},\
+    "status":{"type":"string","enum":["working","ask","answer","problem","done","stop_listening"]},\
     "actions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["kind","risky"],"properties":{\
     "kind":{"type":"string","enum":["click","double_click","right_click","drag","type","key","scroll","open_app","open_url","wait"]},\
     "element":{"type":"integer"},"x":{"type":"number"},"y":{"type":"number"},\

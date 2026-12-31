@@ -37,6 +37,10 @@ final class Couch: ObservableObject {
     private var runID = 0
     private var isRunning = false
     private var heardMore = false
+    /// What it got to say to the end during this request.
+    private var spoken: [String] = []
+    private var wasCutOff = false
+    private var lastProblem: (text: String, at: Date)?
 
     init() {
         hands.onEscape = { [weak self] in self?.stop() }
@@ -60,6 +64,7 @@ final class Couch: ObservableObject {
         guard !words.isEmpty else { return }
         if speaker.isSpeaking {
             trace.notice("interrupted")
+            wasCutOff = true
             speaker.stop()
         }
         caption = words
@@ -153,7 +158,9 @@ final class Couch: ObservableObject {
                 } else {
                     let own = speaker.said(since: listener.startedAt)
                     let words = Echo.personWords(in: heard, whileSaying: own)
-                    if !words.isEmpty { hear(words, overOwnVoice: !own.isEmpty) }
+                    if words.isEmpty { trace.notice("ignored its own voice") } else {
+                        hear(words, overOwnVoice: !speaker.said(since: listener.startedAt, allowing: 0).isEmpty)
+                    }
                 }
             } catch is CancellationError {
                 try? await Task.sleep(for: .milliseconds(150))
@@ -237,7 +244,7 @@ final class Couch: ObservableObject {
             let heard = await listener.finish()
             guard !Task.isCancelled else { return }
             if heard.isEmpty {
-                settle("I didn't catch that.")
+                show("I didn't catch that.")
             } else if Safety.isStop(heard) {
                 mood = .idle
                 caption = ""
@@ -290,6 +297,9 @@ final class Couch: ObservableObject {
         target = app ?? NSWorkspace.shared.frontmostApplication
         defer { if id == runID { isRunning = false; hands.ghost.hide() } }
         log.append("Person: \(request)")
+        spoken = []
+        wasCutOff = false
+        var hasWaited = false
         caption = request
         do {
             for _ in 0..<40 {
@@ -302,26 +312,44 @@ final class Couch: ObservableObject {
                     if !Task.isCancelled, !say.isEmpty { self?.caption = say }
                 }
                 try Task.checkCancellation()
-                // Out loud only when it needs the person or has their answer.
-                if step.status != .working { tell(step.say) } else if !step.say.isEmpty { caption = step.say }
-                if !step.say.isEmpty { log.append("You said: \(step.say)") }
+                if step.status.isSpoken, !hasWaited, isPersonTalking {
+                    // Never talks over them. What they say may change the answer.
+                    hasWaited = true
+                    await waitForPerson()
+                    try Task.checkCancellation()
+                    if heardMore { continue }
+                }
+                if !step.say.isEmpty {
+                    caption = step.say
+                    if step.status.isSpoken, !Echo.repeats(step.say, spoken) {
+                        wasCutOff = false
+                        tell(step.say)
+                        await speaker.finish()
+                        try Task.checkCancellation()
+                        if !wasCutOff { spoken.append(step.say) }
+                        log.append("You said out loud\(wasCutOff ? ", until the person cut you off" : ""): \(step.say)")
+                    } else {
+                        log.append("You showed on screen: \(step.say)")
+                    }
+                }
 
                 switch step.status {
-                case .done:
-                    await speaker.finish()
-                    try Task.checkCancellation()
+                case .done, .answer, .problem:
                     if heardMore { continue }
                     mood = .idle
                     if step.say.isEmpty { caption = "" }
                     return
+                case .stopListening:
+                    if isLive { return toggleLive() }
+                    mood = .idle
+                    caption = ""
+                    return
                 case .ask:
-                    await speaker.finish()
-                    try Task.checkCancellation()
                     if heardMore { continue }
                     mood = .listening
                     let reply = try await nextReply(timeout: 12)
                     try Task.checkCancellation()
-                    guard !reply.isEmpty else { return settle(isLive ? "No rush. Tell me when you're ready." : "No rush. Hold the shortcut when you're ready.") }
+                    guard !reply.isEmpty else { return show(isLive ? "Tell me when you're ready." : "Hold the shortcut when you're ready.") }
                     log.append("Person: \(reply)")
                 case .working:
                     mood = .working
@@ -332,7 +360,7 @@ final class Couch: ObservableObject {
                     }
                 }
             }
-            settle("This is taking too many steps, so I stopped. Want to try it another way?")
+            settle("This is taking too many steps, so I stopped.")
         } catch is CancellationError {
         } catch {
             if !Task.isCancelled { report(error) }
@@ -427,6 +455,21 @@ final class Couch: ObservableObject {
         if !isSilent { speaker.say(text) }
     }
 
+    /// Ends without a sound.
+    private func show(_ text: String) {
+        mood = .idle
+        caption = text
+    }
+
+    private var isPersonTalking: Bool {
+        isLive && !Echo.personWords(in: listener.heardSoFar, whileSaying: speaker.said(since: listener.startedAt)).isEmpty
+    }
+
+    private func waitForPerson() async {
+        let limit = Date().addingTimeInterval(10)
+        while isPersonTalking, Date() < limit, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(80)) }
+    }
+
     private func settle(_ text: String) {
         mood = .idle
         tell(text)
@@ -434,6 +477,9 @@ final class Couch: ObservableObject {
 
     private func report(_ error: Error) {
         trace.error("stopped: \(error.localizedDescription, privacy: .public)")
-        settle(error.localizedDescription)
+        let text = error.localizedDescription
+        if let lastProblem, lastProblem.text == text, lastProblem.at.timeIntervalSinceNow > -300 { return show(text) }
+        lastProblem = (text, Date())
+        settle(text)
     }
 }

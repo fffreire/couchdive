@@ -93,10 +93,19 @@ public enum Safety {
         return said.count <= 3 && ["stop", "cancel", "enough", "quiet", "para", "chega"].contains(said.first ?? "")
     }
 
-    /// Turns hands-free listening off.
+    /// Turns hands-free listening off: "stop listening", "ok, you can stop hearing me now".
     public static func isGoodbye(_ spoken: String) -> Bool {
-        let said = words(spoken).joined(separator: " ")
-        return ["stop listening", "go to sleep", "para de ouvir", "pare de ouvir", "deja de escuchar"].contains { said.hasPrefix($0) || said.hasSuffix($0) }
+        let said = words(spoken)
+        // About listening, or for someone else.
+        let others: Set = ["don't", "dont", "not", "never", "why", "when", "if", "did", "does", "tell", "say", "type", "write", "ask", "não", "nao"]
+        guard said.count <= 12, !said.contains(where: others.contains) else {
+            return ["don't listen", "dont listen", "do not listen"].contains { said.joined(separator: " ").hasPrefix($0) && said.count <= 5 }
+        }
+        let fillers: Set = ["please", "now", "me", "to", "us", "the", "your", "thanks", "thank", "you", "couchdive", "for", "a", "bit", "while", "today", "okay", "ok"]
+        let command = said.filter { !fillers.contains($0) }.joined(separator: " ")
+        return ["stop listening", "stop hearing", "go sleep", "turn off listening", "turn listening off", "turn off hearing", "turn hearing off",
+                "turn off mic", "turn mic off", "turn off microphone", "turn microphone off", "mute yourself",
+                "para de ouvir", "pare de ouvir", "pode parar de ouvir", "deja de escuchar"].contains { command == $0 || command.hasSuffix(" " + $0) }
     }
 
     /// One stray word, such as a cough heard as "the", isn't worth waking up for.

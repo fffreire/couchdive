@@ -152,6 +152,12 @@ struct Seeded: RandomNumberGenerator {
         #expect(Safety.isGoodbye("Stop listening."))
         #expect(Safety.isGoodbye("ok, go to sleep"))
         #expect(!Safety.isGoodbye("why did it stop listening to the server"))
+        for line in ["You can stop hearing now", "ok thanks, you can stop hearing me", "great, you can stop listening now please", "turn off the microphone", "Don't listen"] {
+            #expect(Safety.isGoodbye(line), "\(line)")
+        }
+        for line in ["don't stop listening", "tell Ana to stop listening", "stop the music", "write you can stop hearing now"] {
+            #expect(!Safety.isGoodbye(line), "\(line)")
+        }
         #expect(Safety.isWorthAnswering("open mail"))
         #expect(!Safety.isWorthAnswering("Uh."))
     }
@@ -225,6 +231,34 @@ func imagesFitTheModelLimit(size: CGSize) {
         #expect(Echo.personWords(in: "should I click no wait", whileSaying: question) == "no wait")
         #expect(Echo.personWords(in: "Should I stop", whileSaying: question) == "stop")
         #expect(Echo.personWords(in: "should I change the title first", whileSaying: question) == "change the title first")
+    }
+
+    /// Heard for real: the same speech, written down another way.
+    @Test func ignoresItselfWrittenDifferently() {
+        let spoken = "Published 1 deal-finding app banner. It may take a little while to show in the apps."
+        #expect(Echo.personWords(in: "one deal finding app banner. It may take a little while to show in the apps", whileSaying: spoken) == "")
+        #expect(Echo.personWords(in: "Published one deal finding app banner it may take a little wild to show in the ops", whileSaying: spoken) == "")
+        #expect(Echo.personWords(in: "show in the apps", whileSaying: spoken) == "")
+        #expect(Echo.personWords(in: "Your total is forty three twenty", whileSaying: "Your total is 43.20") == "")
+        #expect(Echo.personWords(in: "should I quick sand in mail", whileSaying: question) == "")
+    }
+
+    @Test func keepsOnlyThePersonsPart() {
+        let spoken = "Published 1 deal-finding app banner. It may take a little while to show in the apps."
+        #expect(Echo.personWords(in: "one deal finding app banner please open my calendar", whileSaying: spoken) == "please open my calendar")
+        #expect(Echo.personWords(in: "one deal finding app banner no stop It may take a little while to show", whileSaying: spoken) == "no stop")
+        #expect(Echo.personWords(in: "The 1st one is with Anna 930 about the Q4 budget. No, wait", whileSaying: "The first one is with Ana at 9:30, about the Q4 budget.") == "No, wait")
+        #expect(Echo.personWords(in: "open my calendar for tomorrow", whileSaying: spoken) == "open my calendar for tomorrow")
+    }
+
+    @Test func noticesRepeating() {
+        #expect(Echo.repeats("You have two meetings today.", ["You have 2 meetings today"]))
+        #expect(!Echo.repeats("You have three meetings today.", ["You have 2 meetings today"]))
+        #expect(!Echo.repeats("", ["Hello"]))
+    }
+
+    @Test func onlySpeaksWhenItMatters() {
+        #expect(Step.Status.allCases.filter(\.isSpoken) == [.ask, .answer, .problem])
     }
 
     @Test func keepsEverythingWhenItIsQuiet() {
