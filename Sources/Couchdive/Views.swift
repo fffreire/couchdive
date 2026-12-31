@@ -180,6 +180,7 @@ struct AskView: View {
 }
 
 struct SettingsView: View {
+    @ObservedObject var keys: ShortcutKeys
     @AppStorage("brain") private var brain = Settings.BrainKind.claudeCode
     @AppStorage("model") private var model = Settings.models[0].0
     @AppStorage("voiceID") private var voiceID = ""
@@ -203,6 +204,18 @@ struct SettingsView: View {
                 }
                 permission("Screen Recording", "to see what's on screen", permissions.screen) { CGRequestScreenCaptureAccess() }
                 permission("Microphone and speech", "to hear you", permissions.voice) { Task { try? await Listener.authorize() } }
+            }
+            Section("Shortcut") {
+                HStack {
+                    Text("Listening on or off")
+                    Spacer()
+                    if keys.shortcut != .standard, !keys.isRecording { Button("Use \(Shortcut.standard.label)", action: keys.useStandard).buttonStyle(.link) }
+                    Button(keys.isRecording ? "Press the keys…" : keys.shortcut.label) { keys.isRecording ? keys.cancelRecording() : keys.record() }
+                        .help(keys.isRecording ? "Esc cancels" : "Click to change it").accessibilityLabel("Shortcut: \(keys.shortcut.label). Click to change it.")
+                }
+                if let problem = keys.problem { Text(problem).font(.caption).foregroundStyle(.orange) }
+                Text("Tap it to turn listening on or off, or hold it while you talk. To change it, click it and press two keys together, or one key with ⌃, ⌥ or ⌘.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Brain") {
                 Picker("Use", selection: $brain) {
@@ -240,11 +253,12 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
-                Text("It listens while the bar shows a waveform. Click the waveform, tap ⌃⌥Space or say \"stop listening\" to turn it off. It speaks only when it needs you or has your answer, and goes quiet if you talk. It has its own orange pointer, so you can keep using yours. Now and then it borrows yours for a moment, and waits if you're busy. Esc stops it.")
+                Text("It listens while the bar shows a waveform. Click the waveform, tap \(keys.shortcut.label) or say \"stop listening\" to turn it off. It speaks only when it needs you or has your answer, and goes quiet if you talk. It has its own orange pointer, so you can keep using yours. Now and then it borrows yours for a moment, and waits if you're busy. Esc stops it.")
             }
         }
         .formStyle(.grouped).frame(width: 500, height: 660)
         .onReceive(refresh) { _ in permissions = Permissions() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in keys.cancelRecording() }
     }
 
     private func permission(_ name: String, _ why: String, _ isOn: Bool, request: @escaping () -> Void) -> some View {

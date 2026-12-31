@@ -8,7 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let couch = Couch()
     private var statusItem: NSStatusItem?
     private var liveItem: NSMenuItem?
-    private var hotKey: HotKey?
+    private var shortcutItem: NSMenuItem?
+    private lazy var keys = ShortcutKeys(onPress: { [couch] in couch.holdToTalk() }, onRelease: { [couch] in couch.releaseToTalk() })
     private var barPanel: NSPanel?
     private let side = BarSide()
     private var dragEnd: Task<Void, Never>?
@@ -23,7 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.menu = menu()
         statusItem = item
         updateIcon()
-        hotKey = HotKey(onPress: { [couch] in couch.holdToTalk() }, onRelease: { [couch] in couch.releaseToTalk() })
+        keys.start()
+        keys.$shortcut.sink { [weak self] in self?.shortcutItem?.title = "\($0.label) turns it on and off" }.store(in: &subscriptions)
         couch.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.updateIcon(); self?.updateBar() }.store(in: &subscriptions)
 
         updateBar()
@@ -31,10 +33,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let permissions = Permissions()
         trace.notice("permissions: accessibility \(permissions.accessibility), screen \(permissions.screen), voice \(permissions.voice)")
         if !permissions.accessibility || !permissions.screen || !permissions.voice { showSettings() }
-        if hotKey == nil {
+        if let problem = keys.problem {
             let alert = NSAlert()
-            alert.messageText = "Another app is using ⌃⌥Space"
-            alert.informativeText = "Close that app and reopen Couchdive, or type your requests from the menu bar."
+            alert.messageText = "The shortcut doesn't work"
+            alert.informativeText = "\(problem) You can do that in Settings."
             alert.runModal()
         }
     }
@@ -50,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let live = menu.addItem(withTitle: "Listening", action: #selector(toggleLive), keyEquivalent: "")
         live.target = self
         liveItem = live
-        menu.addItem(withTitle: "⌃⌥Space turns it on and off", action: nil, keyEquivalent: "")
+        shortcutItem = menu.addItem(withTitle: "", action: nil, keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Type instead…", action: #selector(showAsk), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Stop", action: #selector(stop), keyEquivalent: "").target = self
@@ -160,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func showSettings() {
         let window = settingsWindow ?? {
             let speaker = Speaker()
-            let view = SettingsView { speaker.stop(); speaker.say("Hi, I'm Couchdive. You sit, I click.") }
+            let view = SettingsView(keys: keys) { speaker.stop(); speaker.say("Hi, I'm Couchdive. You sit, I click.") }
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
             window.title = "Couchdive"
             window.styleMask = [.titled, .closable]

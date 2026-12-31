@@ -24,7 +24,7 @@ Turn on the permissions it lists. A small bar appears and stays on screen. While
 - "What does this error mean?"
 - "Reply to Ana that I'll be there at eight"
 
-Click the waveform to turn listening off or on, or press **Control + Option + Space**, or say "stop listening". You can add to a request while it's working, and drag the bar anywhere. Drop it on the left or right side of the screen and it turns into a narrow vertical strip.
+Click the waveform to turn listening off or on, or press **Space and C at the same time**, or say "stop listening". You can pick other keys in Settings. You can add to a request while it's working, and drag the bar anywhere. Drop it on the left or right side of the screen and it turns into a narrow vertical strip.
 
 It thinks with Claude: either your [Claude Code](https://claude.com/claude-code) login or an Anthropic API key, which is kept in your Keychain.
 
@@ -51,6 +51,7 @@ It isn't made for getting past bot checks, and it hands CAPTCHAs over to you.
 - Esc or saying "stop" stops what it's doing. Talk over it and it goes quiet.
 - It pauses while another app uses the microphone, so nobody on a call can give it orders (macOS 14.2 or later). Click "Listen anyway" on the bar if you want it on during a call.
 - It never types into password fields.
+- To notice two plain keys like Space and C, it has to look at key presses. It doesn't save or send them. With a shortcut like ⌃⌥Space, macOS does the watching instead.
 - Your voice is turned into text on your Mac. That text goes to Claude, with a screenshot of the display you're using at each step. While it keeps listening, this includes anything it hears nearby, such as a video or someone else talking. It ignores what isn't meant for it, but Claude still sees it.
 
 It can still get things wrong, so keep an eye on it.
