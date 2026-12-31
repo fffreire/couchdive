@@ -7,8 +7,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     private let synthesizer = AVSpeechSynthesizer()
     private var waiting: [CheckedContinuation<Void, Never>] = []
     private var pending: Set<ObjectIdentifier> = []
-    private var said: [String] = []
-    private var saidUntil = Date.distantPast
+    /// `until` is nil while it's still being said.
+    private var said: [(text: String, until: Date?)] = []
     /// It got to the end without being interrupted.
     var onFinish: () -> Void = {}
 
@@ -19,9 +19,9 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 
     var isSpeaking: Bool { !pending.isEmpty }
 
-    /// What may still be in a recording that started at this moment.
-    func said(since start: Date) -> String {
-        isSpeaking || saidUntil > start ? said.joined(separator: " ") : ""
+    /// What may still be in a recording that started at this moment. The sound arrives a little after it was played.
+    func said(since start: Date, allowing delay: TimeInterval = 0.6) -> String {
+        said.filter { ($0.until ?? .distantFuture).addingTimeInterval(delay) > start }.map(\.text).joined(separator: " ")
     }
 
     func say(_ text: String) {
@@ -30,14 +30,13 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = Self.voice(for: text)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * Float(Settings.speechRate)
-        if !isSpeaking { said = [] }
-        said.append(text)
+        said = said.filter { ($0.until ?? .distantFuture).timeIntervalSinceNow > -120 } + [(text, nil)]
         pending.insert(ObjectIdentifier(utterance))
         synthesizer.speak(utterance)
     }
 
     func stop() {
-        if isSpeaking { saidUntil = Date() }
+        markSaid()
         synthesizer.stopSpeaking(at: .immediate)
         pending = []
         resumeWaiting()
@@ -52,11 +51,15 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         let id = ObjectIdentifier(utterance)
         Task { @MainActor in
             if pending.remove(id) != nil, pending.isEmpty {
-                saidUntil = Date()
+                markSaid()
                 onFinish()
                 resumeWaiting()
             }
         }
+    }
+
+    private func markSaid() {
+        for i in said.indices where said[i].until == nil { said[i].until = Date() }
     }
 
     private func resumeWaiting() {

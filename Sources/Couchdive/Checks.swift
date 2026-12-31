@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import CouchdiveCore
 import SwiftUI
 
@@ -13,6 +14,8 @@ enum Checks {
             case ("--check-drag", _): try await checkDrag()
             case ("--check-ghost", _): try await checkGhost()
             case ("--check-shortcut", _): try await checkShortcut()
+            case ("--check-echo", _): try await checkEcho()
+            case ("--check-talk", _): try await checkTalk()
             case ("--ghost-target", _): try await ghostTarget()
             case ("--try", let bundleID?): try await tryRequest(arguments.dropFirst().joined(separator: " "), in: bundleID)
             case ("--plot-motion", let path?): try plotMotion(to: path)
@@ -20,7 +23,7 @@ enum Checks {
             case ("--check-hearing", _?):
                 for file in arguments { print(try await Listener().transcribe(file: URL(fileURLWithPath: file))) }
             default:
-                print("Usage: Couchdive [--check-hearing file.wav… | --check-brain | --check-drag | --check-ghost | --check-shortcut | --try bundle.id request | --check-eyes | --plot-motion file.svg | --render-ui name]")
+                print("Usage: Couchdive [--check-hearing file.wav… | --check-brain | --check-drag | --check-ghost | --check-shortcut | --check-echo | --check-talk | --try bundle.id request | --check-eyes | --plot-motion file.svg | --render-ui name]")
                 return 2
             }
             return 0
@@ -229,6 +232,85 @@ enum Checks {
         try await send(space, true, wait: 40); try await send(c, true, wait: 20); try await send(space, false, wait: 30); try await send(c, false, wait: 400)
         try expect("Fast typing", typed: [34, 49, 8], pressed: 0)
         try await checkRecording()
+        print("OK")
+    }
+
+    /// Its own voice through the real recogniser, without a sound: alone, and with someone else cutting in.
+    private static func checkEcho() async throws {
+        func record(_ text: String, _ voice: AVSpeechSynthesisVoice?, rate: Double, to url: URL) async throws {
+            let synthesizer = AVSpeechSynthesizer()
+            let utterance = AVSpeechUtterance(string: text)
+            utterance.voice = voice
+            utterance.rate = AVSpeechUtteranceDefaultSpeechRate * Float(rate)
+            final class Recording: @unchecked Sendable { var file: AVAudioFile?; var isDone = false }
+            let recording = Recording()
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                synthesizer.write(utterance) { buffer in
+                    guard let buffer = buffer as? AVAudioPCMBuffer, buffer.frameLength > 0 else {
+                        if !recording.isDone { recording.isDone = true; done.resume() }
+                        return
+                    }
+                    if recording.file == nil { recording.file = try? AVAudioFile(forWriting: url, settings: buffer.format.settings, commonFormat: buffer.format.commonFormat, interleaved: buffer.format.isInterleaved) }
+                    try? recording.file?.write(from: buffer)
+                }
+            }
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("couchdive-echo-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let own = Speaker.bestVoice(language: "en", preferring: "en-US")
+        let other = AVSpeechSynthesisVoice.speechVoices().first { $0.language == "en-GB" && $0.identifier != own?.identifier }
+        let lines = ["Published 1 deal-finding app banner. It may take a little while to show in the apps.",
+                     "You have 3 meetings today. The first one is with Ana at 9:30, about the Q4 budget.",
+                     "Should I click Merge pull request in Google Chrome?",
+                     "The total is $43.20, and it's due on January 15th.",
+                     "I can't find an app called WhatsApp. Is it installed?",
+                     "The email is from Domantas. He wants the App Store screenshots re-uploaded by Friday."]
+        var failures = 0
+        for (index, line) in lines.enumerated() {
+            let mine = folder.appendingPathComponent("\(index).caf"), theirs = folder.appendingPathComponent("\(index)-other.caf")
+            try await record(line, own, rate: Settings.speechRate, to: mine)
+            try await record("No wait, open my calendar instead.", other, rate: 1, to: theirs)
+            async let echo = Listener().transcribe(file: mine)
+            async let person = Listener().transcribe(file: theirs)
+            let (heard, cutIn) = try await (echo, person)
+            let alone = Echo.personWords(in: heard, whileSaying: line)
+            let both = Echo.personWords(in: heard + " " + cutIn, whileSaying: line)
+            let isRight = !heard.isEmpty && alone.isEmpty && both.lowercased().contains("calendar") && both.split(separator: " ").count <= 9
+            if !isRight { failures += 1 }
+            print(isRight ? "ok  " : "BAD ", "heard: \(heard) | alone: \"\(alone)\" | with a person: \"\(both)\"")
+        }
+        guard failures == 0 else { throw CouchError("It took its own voice for a person \(failures) times.") }
+        print("OK")
+    }
+
+    /// What the real model says out loud, and what it only shows.
+    private static func checkTalk() async throws {
+        let image = NSImage(size: NSSize(width: 800, height: 500), flipped: true) { rect in NSColor.white.setFill(); rect.fill(); return true }
+        guard let jpeg = image.tiffRepresentation.flatMap(NSBitmapImageRep.init)?.representation(using: .jpeg, properties: [:]) else { throw CouchError("No picture.") }
+        let cases: [(name: String, log: [String], screen: String, status: Set<Step.Status>)] = [
+            ("Published", ["Person: publish the banner", "Did: click Publish"], "[1] StaticText \"Banner published. It may take a little while to show in the apps.\" at 300,90", [.done]),
+            ("Sent", ["Person: send Ana I'm on my way", "Did: type I'm on my way", "Did: click Send"], "[1] StaticText \"Me: I'm on my way. Delivered\" at 300,90", [.done]),
+            ("Opening", ["Person: open Calculator"], "[1] StaticText \"Desktop\" at 300,90", [.working]),
+            ("Answer", ["Person: how much is the invoice?"], "[1] StaticText \"Invoice 12. Total due 43.20 euros\" at 300,90", [.answer]),
+            ("Already said", ["Person: how much is the invoice?", "You said out loud: It's 43.20 euros.", "Person, while you worked: okay thanks"], "[1] StaticText \"Invoice 12. Total due 43.20 euros\" at 300,90", [.done]),
+            ("Stop hearing", ["Person: alright that's all, no need to keep hearing me anymore"], "[1] StaticText \"Desktop\" at 300,90", [.stopListening]),
+            ("Question", ["Person: send the file to Ana"], "[1] Row \"Ana Lima\" at 300,90\n[2] Row \"Ana Souza\" at 300,140", [.ask]),
+        ]
+        try await withThrowingTaskGroup(of: (String, Step, Bool).self) { group in
+            for item in cases {
+                group.addTask {
+                    let step = try await Brain().next(prompt: "Log so far, oldest first:\n\(item.log.joined(separator: "\n"))\n\nFront app: App. Window: App\nScreenshot: 800x500 pixels.\nControls:\n\(item.screen)\n\nWhat is the next step?", jpeg: jpeg) { _ in }
+                    return (item.name, step, item.status.contains(step.status) && (step.status.isSpoken || step.say.split(separator: " ").count <= 5))
+                }
+            }
+            var failures = 0
+            for try await (name, step, isRight) in group {
+                if !isRight { failures += 1 }
+                print(isRight ? "ok  " : "BAD ", "\(name): \(step.status.rawValue), \(step.status.isSpoken ? "says" : "shows") \"\(step.say)\"")
+            }
+            guard failures == 0 else { throw CouchError("\(failures) went wrong.") }
+        }
         print("OK")
     }
 
